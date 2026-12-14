@@ -21,7 +21,8 @@ and report each club PC's health to the Hub. Nothing in mgc-pc-client depends on
 ## Run it
 
 - Installer: https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/MGC-PC-Diagnostics-Setup.exe
-- No install: https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/mgc-diag-win-x64.zip
+- Window app, no install: https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/MGC-PC-Diagnostics.zip
+- Console version, no install: https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/mgc-diag-win-x64.zip
 
 `MGC PC Diagnostics.exe` is the window app: Overview (health, PC details, problems per day),
 Live sensors (with CSV recording), Crashes and errors, Component tests, Updates, and Save report

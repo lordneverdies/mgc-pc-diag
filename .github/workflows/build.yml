@@ -78,32 +78,39 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dl | Out-Null
-          Copy-Item "publish/MGC PC Diagnostics.exe", "publish/mgc-diag.exe" dl/
+          New-Item -ItemType Directory dl-app, dl-cli | Out-Null
+          Copy-Item "publish/MGC PC Diagnostics.exe" dl-app/
+          Copy-Item "publish/mgc-diag.exe" dl-cli/
           @"
           MGC PC Diagnostics
-          
-          MGC PC Diagnostics.exe  - the window app (start here)
-          mgc-diag.exe            - the console version (double-click for a menu)
-          
-          Right-click > Run as administrator to also see CPU temperatures and disk wear.
-          Reports are saved next to the exe (console) or in Documents\MGC PC Diagnostics (window app).
-          "@ | Set-Content dl/README.txt
-          Compress-Archive -Path dl/* -DestinationPath mgc-diag-win-x64.zip -CompressionLevel Optimal
-          $zip = (Get-Item mgc-diag-win-x64.zip).Length; $setup = (Get-Item publish/MGC-PC-Diagnostics-Setup.exe).Length
-          Write-Host "zip $zip bytes, setup $setup bytes"
-          if ($zip -gt 95MB -or $setup -gt 95MB) { throw "Too big for a git file" }
+
+          Double-click "MGC PC Diagnostics.exe". Use "Restart as administrator" in the app to also see
+          CPU temperatures and disk wear. Saved reports go to Documents\MGC PC Diagnostics.
+          "@ | Set-Content dl-app/README.txt
+          @"
+          mgc-diag (console version of MGC PC Diagnostics)
+
+          Double-click mgc-diag.exe for a menu, or run "mgc-diag --help" in a terminal.
+          Right-click > Run as administrator to also see CPU temperatures. Reports are saved next to the exe.
+          "@ | Set-Content dl-cli/README.txt
+          Compress-Archive -Path dl-app/* -DestinationPath MGC-PC-Diagnostics.zip -CompressionLevel Optimal
+          Compress-Archive -Path dl-cli/* -DestinationPath mgc-diag-win-x64.zip -CompressionLevel Optimal
+          foreach ($f in "MGC-PC-Diagnostics.zip", "mgc-diag-win-x64.zip", "publish/MGC-PC-Diagnostics-Setup.exe") {
+            $len = (Get-Item $f).Length; Write-Host "$f $len bytes"
+            if ($len -gt 100MB) { throw "$f is too big for a git file (GitHub limit 100 MB)" }
+          }
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # One commit only (force-pushed), so old builds do not pile up in the repository.
           New-Item -ItemType Directory ../downloads | Out-Null
-          Copy-Item mgc-diag-win-x64.zip, publish/MGC-PC-Diagnostics-Setup.exe ../downloads/
+          Copy-Item MGC-PC-Diagnostics.zip, mgc-diag-win-x64.zip, publish/MGC-PC-Diagnostics-Setup.exe ../downloads/
           Copy-Item smoke/*.png ../downloads/ -ErrorAction SilentlyContinue
           @"
           # Downloads
 
           - [MGC-PC-Diagnostics-Setup.exe](https://github.com/${{ github.repository }}/raw/downloads/MGC-PC-Diagnostics-Setup.exe): installer with a Start menu shortcut
-          - [mgc-diag-win-x64.zip](https://github.com/${{ github.repository }}/raw/downloads/mgc-diag-win-x64.zip): no install, unzip and run
+          - [MGC-PC-Diagnostics.zip](https://github.com/${{ github.repository }}/raw/downloads/MGC-PC-Diagnostics.zip): window app, no install
+          - [mgc-diag-win-x64.zip](https://github.com/${{ github.repository }}/raw/downloads/mgc-diag-win-x64.zip): console version, no install
 
           Built from ${{ github.sha }}.
           "@ | Set-Content ../downloads/README.md
