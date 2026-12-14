@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Mgc.Diag.Cli/Mgc.Diag.Cli.csproj" />
     <Project Path="src/Mgc.Diag.Core/Mgc.Diag.Core.csproj" />
+    <Project Path="src/Mgc.Diag.Hardware/Mgc.Diag.Hardware.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Mgc.Diag.Core.Tests/Mgc.Diag.Core.Tests.csproj" />

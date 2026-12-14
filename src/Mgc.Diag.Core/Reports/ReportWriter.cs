@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Mgc.Diag.Analysis;
+using Mgc.Diag.Pc;
 using Mgc.Diag.Rules;
 
 namespace Mgc.Diag.Reports;
@@ -28,8 +29,12 @@ public static class ReportWriter
         string Clock(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, zone).ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
         var sb = new StringBuilder();
-        sb.AppendLine("MGC PC Diagnostics - Event Viewer check");
+        sb.AppendLine($"MGC PC Diagnostics report, {DateTime.Now:yyyy-MM-dd HH:mm}");
         sb.AppendLine($"PC: {(report.Computer.Length > 0 ? report.Computer : "(unknown)")}");
+        if (report.Pc is { } pc)
+        {
+            AppendPc(sb, pc);
+        }
         sb.AppendLine($"Period: {T(report.Since)} to {T(report.Until)}   Events read: {report.EventsRead}");
         sb.AppendLine();
 
@@ -47,6 +52,11 @@ public static class ReportWriter
                 Wrap(sb, note, "   ", prefix: " *");
             }
             sb.AppendLine();
+        }
+
+        if (report.PerDay.Count > 1)
+        {
+            AppendPerDay(sb, report.PerDay);
         }
 
         sb.AppendLine($"CRASHES, BLACK SCREENS AND UNEXPECTED RESTARTS: {report.Incidents.Count}");
@@ -98,6 +108,70 @@ public static class ReportWriter
         }
         return sb.ToString();
     }
+
+    /// <summary>The short "what is this PC" block at the top of a report.</summary>
+    public static void AppendPc(StringBuilder sb, PcInfo pc)
+    {
+        var kind = pc.IsLaptop ? "Laptop" : "Desktop";
+        var power = pc.OnCharger switch
+        {
+            true => pc.BatteryPercent is { } b ? $", on charger, battery {b}%" : ", on charger",
+            false => pc.BatteryPercent is { } b ? $", ON BATTERY {b}%" : ", ON BATTERY",
+            null => "",
+        };
+        sb.AppendLine($"Model: {Join(pc.Manufacturer, pc.Model)} ({kind}{power})");
+        if (pc.Board.Length > 0 && !pc.IsLaptop)
+        {
+            sb.AppendLine($"Motherboard: {pc.Board}");
+        }
+        if (pc.Windows.Length > 0)
+        {
+            sb.AppendLine($"Windows: {pc.Windows}");
+        }
+        if (pc.Bios.Length > 0)
+        {
+            sb.AppendLine($"BIOS: {pc.Bios}{(pc.BiosDate is { } d ? $" ({d:yyyy-MM-dd})" : "")}");
+        }
+        if (pc.Cpu is { } cpu)
+        {
+            sb.AppendLine($"CPU: {cpu.Name.Trim()} ({cpu.Cores} cores, {cpu.Threads} threads)");
+        }
+        if (pc.TotalMemoryBytes > 0)
+        {
+            var total = pc.Memory.Count > 0 ? pc.Memory.Sum(m => m.Bytes) : pc.TotalMemoryBytes;
+            var speed = pc.Memory.Select(m => m.ConfiguredMts > 0 ? m.ConfiguredMts : m.SpeedMts).Where(v => v > 0).DefaultIfEmpty().Max();
+            sb.AppendLine($"RAM: {total / 1073741824.0:0} GB{(pc.Memory.Count > 0 ? $" in {pc.Memory.Count} module(s)" : "")}{(speed > 0 ? $", {speed} MT/s" : "")}");
+        }
+        foreach (var g in pc.Gpus)
+        {
+            sb.AppendLine($"GPU: {g.Name}, driver {g.FriendlyDriverVersion}{(g.DriverDate is { } d ? $" ({d:yyyy-MM-dd})" : "")}");
+        }
+        foreach (var d in pc.Disks)
+        {
+            sb.AppendLine($"Disk: {d.Model.Trim()}, {Gb(d.Bytes):0} GB{(d.Status is { Length: > 0 } st && st != "OK" ? $", status {st}" : "")}");
+        }
+    }
+
+    private static void AppendPerDay(StringBuilder sb, IReadOnlyList<DayCount> days)
+    {
+        sb.AppendLine("PROBLEMS PER DAY (G = graphics, C = crashes and restarts, O = other)");
+        var max = Math.Max(1, days.Max(d => d.Graphics + d.Crashes + d.Other));
+        const int barWidth = 50;
+        foreach (var d in days)
+        {
+            var total = d.Graphics + d.Crashes + d.Other;
+            var len = (int)Math.Ceiling(total * (double)barWidth / max);
+            var g = (int)Math.Round(len * (double)d.Graphics / Math.Max(1, total));
+            var c = (int)Math.Round(len * (double)d.Crashes / Math.Max(1, total));
+            var bar = new string('G', g) + new string('C', c) + new string('o', Math.Max(0, len - g - c));
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $" {d.Day:yyyy-MM-dd} {d.Day.DayOfWeek.ToString()[..3]}  {bar,-50} {d.Graphics,4} G {d.Crashes,3} C {d.Other,3} O"));
+        }
+        sb.AppendLine();
+    }
+
+    private static string Join(params string[] parts) => string.Join(' ', parts.Where(p => p.Trim().Length > 0).Select(p => p.Trim()));
+
+    private static double Gb(long bytes) => bytes / 1_000_000_000.0;
 
     private static string Label(Severity s) => s switch
     {

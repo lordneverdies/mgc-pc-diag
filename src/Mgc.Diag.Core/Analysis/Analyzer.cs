@@ -1,4 +1,5 @@
 using Mgc.Diag.Events;
+using Mgc.Diag.Pc;
 using Mgc.Diag.Rules;
 
 namespace Mgc.Diag.Analysis;
@@ -20,7 +21,10 @@ public sealed class Analyzer
 
     public IReadOnlyList<CrashRule> Rules { get; init; } = RuleCatalog.All;
 
-    public ScanReport Analyze(IEnumerable<DiagEvent> events, DateTimeOffset since, DateTimeOffset until, string computer = "")
+    /// <summary>Time zone for the per-day counts; the PC's own by default.</summary>
+    public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
+
+    public ScanReport Analyze(IEnumerable<DiagEvent> events, DateTimeOffset since, DateTimeOffset until, string computer = "", PcInfo? pc = null)
     {
         var all = events.Where(e => e.Time >= since && e.Time <= until).OrderBy(e => e.Time).ToList();
         var matched = new List<(DiagEvent Raw, FlaggedEvent Event, CrashRule Rule)>();
@@ -38,14 +42,25 @@ public sealed class Analyzer
         }
 
         var findings = Findings(matched);
-        return new ScanReport(computer, since, until, all.Count, Incidents(all, matched), findings, Summarize(matched, all));
+        return new ScanReport(computer, since, until, all.Count, Incidents(all, matched), findings,
+            Summarize(matched, all, pc), PerDay(matched), pc);
     }
 
     /// <summary>Graphics hangs at or above this many per day mean a recurring fault, not a one-off.</summary>
     public double RecurringGraphicsPerDay { get; init; } = 1.0;
 
     /// <summary>The big picture across the whole period, most important first.</summary>
-    private List<string> Summarize(List<(DiagEvent Raw, FlaggedEvent Event, CrashRule Rule)> matched, List<DiagEvent> all)
+    private List<DayCount> PerDay(List<(DiagEvent Raw, FlaggedEvent Event, CrashRule Rule)> matched) =>
+        matched
+            .GroupBy(m => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(m.Event.Time, Zone).DateTime))
+            .OrderBy(g => g.Key)
+            .Select(g => new DayCount(g.Key,
+                g.Count(m => m.Rule.Area == Area.Graphics),
+                g.Count(m => m.Rule.IsCrash && m.Rule.Area != Area.Graphics),
+                g.Count(m => m.Rule.Area != Area.Graphics && !m.Rule.IsCrash)))
+            .ToList();
+
+    private List<string> Summarize(List<(DiagEvent Raw, FlaggedEvent Event, CrashRule Rule)> matched, List<DiagEvent> all, PcInfo? pc)
     {
         var notes = new List<string>();
         if (all.Count == 0)
@@ -64,6 +79,28 @@ public sealed class Analyzer
                 "driver with DDU (try the latest driver, then an older stable one), remove any GPU overclock or undervolt, " +
                 "check GPU temperature and hotspot under load, reseat the GPU and its power cables (separate cables, not one " +
                 "split cable), then test with another power supply or another graphics card if you can.");
+        }
+        var recurringGraphics = notes.Count > 0;
+        if (recurringGraphics && pc is { IsLaptop: true })
+        {
+            notes.Add("This is a laptop, so also check: use the original charger and keep it plugged in; set the " +
+                "maker's app (Armoury Crate, Legion Space/Vantage, Omen Hub, Dragon Center...) to its standard or " +
+                "balanced mode; if there is a GPU or MUX switch, try \"dGPU only\" and then \"Hybrid/Optimus\" and see " +
+                "whether the problems follow one mode; install the graphics driver from the laptop maker's support page " +
+                "if the newest NVIDIA/AMD driver does not help; update the BIOS from the laptop maker.");
+        }
+        if (recurringGraphics && pc is not null)
+        {
+            foreach (var gpu in pc.Gpus.Where(g => g.DriverDate is { } d && pc.LastBoot is { } b && b - d > TimeSpan.FromDays(180)))
+            {
+                notes.Add($"The {gpu.Name} driver ({gpu.FriendlyDriverVersion}) is from {gpu.DriverDate:yyyy-MM-dd}, more than " +
+                    "6 months old. Try a newer one.");
+            }
+        }
+        if (pc is { IsLaptop: true, OnCharger: false })
+        {
+            notes.Add("The laptop is running on battery right now. The GPU gets less power on battery, and some laptops " +
+                "are only unstable on battery or only on the charger. Note which one it is when problems happen.");
         }
         if (matched.Any(m => m.Event.Detail?.Contains("0x1A8", StringComparison.Ordinal) == true))
         {

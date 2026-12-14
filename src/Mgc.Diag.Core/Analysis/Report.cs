@@ -1,4 +1,5 @@
 using Mgc.Diag.Events;
+using Mgc.Diag.Pc;
 using Mgc.Diag.Rules;
 
 namespace Mgc.Diag.Analysis;
@@ -32,6 +33,9 @@ public sealed record Incident(
     IReadOnlyList<FlaggedEvent> Flagged,
     IReadOnlyList<OtherEvent> OtherErrors);
 
+/// <summary>Problems on one day (the PC's local date), to see whether a fix worked.</summary>
+public sealed record DayCount(DateOnly Day, int Graphics, int Crashes, int Other);
+
 /// <summary>The result of one Event Viewer check.</summary>
 public sealed record ScanReport(
     string Computer,
@@ -40,7 +44,9 @@ public sealed record ScanReport(
     int EventsRead,
     IReadOnlyList<Incident> Incidents,
     IReadOnlyList<Finding> Findings,
-    IReadOnlyList<string> Summary)
+    IReadOnlyList<string> Summary,
+    IReadOnlyList<DayCount> PerDay,
+    PcInfo? Pc = null)
 {
     /// <summary>Worst severity found, or Info when nothing was found.</summary>
     public Severity Worst => Findings.Count == 0 ? Severity.Info : Findings.Max(f => f.Severity);

@@ -5,10 +5,12 @@
     <RootNamespace>Mgc.Diag.Cli</RootNamespace>
     <AssemblyName>mgc-diag</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <Version>0.2.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Mgc.Diag.Core\Mgc.Diag.Core.csproj" />
+    <ProjectReference Include="..\Mgc.Diag.Hardware\Mgc.Diag.Hardware.csproj" />
   </ItemGroup>
 
 </Project>
