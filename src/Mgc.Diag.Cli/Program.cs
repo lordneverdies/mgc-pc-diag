@@ -1,3 +1,4 @@
+using Mgc.Diag.Cli;
 using System.Globalization;
 using Mgc.Diag.Analysis;
 using Mgc.Diag.Events;
@@ -71,6 +72,11 @@ try
 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
 {
     Console.Error.WriteLine($"Could not read the events: {ex.Message}");
+    if (Launch.StartedByDoubleClick())
+    {
+        Console.WriteLine("Press any key to close this window.");
+        Console.ReadKey(intercept: true);
+    }
     return 1;
 }
 if (OperatingSystem.IsWindows() && source is WindowsEventSource w)
@@ -87,13 +93,32 @@ if (xmlPath is not null && events.Count > 0)
 }
 
 var report = new Analyzer().Analyze(events, since, until, xmlPath is null ? Environment.MachineName : "");
+var text = ReportWriter.ToText(report);
 Console.WriteLine();
-Console.WriteLine(ReportWriter.ToText(report));
+Console.WriteLine(text);
+
+// Always keep a copy, so a double-click that closes the window loses nothing.
+var savedTo = Launch.SaveText(text, $"mgc-diag-report-{DateTime.Now:yyyyMMdd-HHmm}.txt");
+if (savedTo is not null)
+{
+    Console.WriteLine($"Report saved to {savedTo}");
+}
 
 if (jsonPath is not null)
 {
     File.WriteAllText(jsonPath, ReportWriter.ToJson(report));
     Console.WriteLine($"Saved JSON report to {Path.GetFullPath(jsonPath)}");
+}
+
+if (Launch.StartedByDoubleClick())
+{
+    if (savedTo is not null)
+    {
+        Launch.OpenInNotepad(savedTo);
+    }
+    Console.WriteLine();
+    Console.WriteLine("Press any key to close this window.");
+    Console.ReadKey(intercept: true);
 }
 
 // 0 = nothing serious, 1 = warnings only, 3 = errors or crashes found (2 is bad usage).

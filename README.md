@@ -21,7 +21,8 @@ and report each club PC's health to the Hub. Nothing in mgc-pc-client depends on
 ## Run it (milestone 1)
 
 Download `mgc-diag.exe` (from the latest **build** run under Actions, or the copy shared in the
-project), open a terminal in its folder and run:
+project), unzip it and double-click `mgc-diag.exe`: the report opens in Notepad and is saved
+next to the exe. Or open a terminal in its folder and run:
 
 ```
 mgc-diag.exe              # check the last 14 days

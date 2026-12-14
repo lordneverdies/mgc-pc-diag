@@ -2,6 +2,12 @@
 
 ## On the PC itself
 
+**Easiest:** unzip and double-click `mgc-diag.exe`. It checks the last 14 days, opens the report in
+Notepad, saves it next to the exe as `mgc-diag-report-<date>.txt`, and keeps its window open until
+you press a key.
+
+**From a terminal** (for options such as `--days`):
+
 1. Put `mgc-diag.exe` in a folder, for example `C:\Tools`.
 2. Open Terminal (or PowerShell) in that folder: in File Explorer, right-click the folder > "Open in Terminal".
 3. Run `.\mgc-diag.exe`. It reads the last 14 days of the System and Application logs. That takes a few seconds.
