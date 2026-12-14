@@ -173,6 +173,9 @@ public class ExtraCheckTests
 
         var blocked = NetworkCheck.Evaluate(f with { Pings = [new PingRun("192.168.1.1", "router", [null, null])] });
         Assert.Contains(blocked.Items, i => i.Value == "no answer" && i.State == CheckState.Info);
+        var allBlocked = NetworkCheck.Evaluate(f with { Pings = [new PingRun("1.1.1.1", "internet (1.1.1.1)", [null, null])] });
+        Assert.DoesNotContain(allBlocked.Items, i => i.Name.StartsWith("Ping", StringComparison.Ordinal) && i.State != CheckState.Info);
+        Assert.Contains(allBlocked.Notes, n => n.Contains("blocks ping", StringComparison.Ordinal));
     }
 
     [Fact]

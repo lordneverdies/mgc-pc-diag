@@ -54,12 +54,19 @@ public static class NetworkCheck
             }
             items.Add(new CheckItem($"Adapter {a.Name}", $"{a.Kind}, {(mbps >= 1000 ? $"{mbps / 1000.0:0.#} Gbps" : $"{mbps} Mbps")}", state, advice));
         }
+        // When nothing answers ping but name lookups work, the network blocks ping; that is not a fault.
+        var pingBlocked = f.Pings.Count > 0 && f.Pings.All(p => p.Lost == p.Sent) && f.Dns.Any(d => d.Ms is not null);
+        if (pingBlocked)
+        {
+            notes.Add("Nothing answered ping, but the internet works (name lookups succeed), so this network blocks ping. Ping, jitter and loss could not be measured here.");
+        }
         foreach (var p in f.Pings)
         {
             if (p.Lost == p.Sent)
             {
-                items.Add(new CheckItem($"Ping {p.Label}", "no answer", p.Label == "router" ? CheckState.Info : CheckState.Warning,
-                    p.Label == "router" ? null : "No answer. Either the internet is down or ping is blocked on this network."));
+                var quiet = pingBlocked || p.Label == "router";
+                items.Add(new CheckItem($"Ping {p.Label}", "no answer", quiet ? CheckState.Info : CheckState.Warning,
+                    quiet ? null : "No answer. Either the internet is down or ping is blocked on this network."));
                 continue;
             }
             var bad = p.LossPercent >= 5 || (p.Jitter ?? 0) >= 15 || (p.Label == "router" && (p.Average ?? 0) >= 10);
