@@ -27,7 +27,7 @@ public sealed class WindowsEventSource : IEventSource
     {
         var ms = Math.Max(0, (long)(DateTimeOffset.UtcNow - since).TotalMilliseconds);
         var xpath = string.Create(CultureInfo.InvariantCulture,
-            $"*[System[TimeCreated[timediff(@SystemTime) <= {ms}] and (Level=1 or Level=2 or Level=3 or EventID=1001)]]");
+            $"*[System[TimeCreated[timediff(@SystemTime) <= {ms}] and (Level=1 or Level=2 or Level=3 or EventID=1001 or EventID=1201 or EventID=1202)]]");
 
         foreach (var log in Logs)
         {

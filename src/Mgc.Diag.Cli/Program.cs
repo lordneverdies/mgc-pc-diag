@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Mgc.Diag.Analysis;
+using Mgc.Diag.Checks;
 using Mgc.Diag.Cli;
 using Mgc.Diag.Hardware;
 using Mgc.Diag.Health;
@@ -53,6 +54,10 @@ try
         "test" => await Run(opt, sensors: true, online: false, events: false),
         "events" => await Run(opt, sensors: false, online: false, events: true),
         "health" => await Health(opt),
+        "setup" or "network" or "smart" or "dumps" or "reliability" or "gpulimits" or "stutter" => await Extra(opt),
+        "bench" => await Benchmark(opt),
+        "blackbox" => await BlackBoxCommand(opt),
+        "memtest" => MemTest(),
         _ => await Run(opt, sensors: true, online: !opt.Offline, events: true),
     };
 }
@@ -112,7 +117,7 @@ async Task<int> Run(Options o, bool sensors, bool online, bool events)
         }
     });
 
-    var report = await Diagnostics.RunAsync(new CheckOptions { Days = o.Days, Online = online, Sensors = sensors, Tests = tests, Plan = plan }, progress, cancel.Token);
+    var report = await Diagnostics.RunAsync(new CheckOptions { Days = o.Days, Online = online, Sensors = sensors, Tests = tests, Plan = plan, Extras = o.Command == "check" }, progress, cancel.Token);
     if (!events)
     {
         report = report with { Events = null };
@@ -122,7 +127,7 @@ async Task<int> Run(Options o, bool sensors, bool online, bool events)
     Console.WriteLine(text);
     Save(report, text, o);
 
-    var worst = report.Tests.Any(t => t.Status == TestStatus.Fail) ? Severity.Error : report.Events?.Worst ?? Severity.Info;
+    var worst = report.Tests.Any(t => t.Status == TestStatus.Fail) || report.Extra.Any(c => c.Id == "smart" && c.State == CheckState.Problem) ? Severity.Error : report.Events?.Worst ?? Severity.Info;
     if (report.Tests.Any(t => t.Status == TestStatus.Warning) && worst < Severity.Warning)
     {
         worst = Severity.Warning;
@@ -177,6 +182,124 @@ async Task<int> Health(Options o)
     }
     Console.WriteLine(json);
     return h.Status switch { HealthStatus.Problem => 3, HealthStatus.Warning => 1, _ => 0 };
+}
+
+async Task<int> Extra(Options o)
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Works only on Windows.");
+        return 2;
+    }
+    var id = o.Command == "gpulimits" ? "gpu_link" : o.Command;
+    if (id == "stutter")
+    {
+        Console.WriteLine($"Measuring driver latency for {o.Seconds} seconds. Use the PC normally (or play) meanwhile; Ctrl+C stops early.");
+    }
+    var progress = new Progress<string>(m =>
+    {
+        if (!Console.IsOutputRedirected)
+        {
+            Console.Write("\r" + m.PadRight(100)[..100]);
+        }
+    });
+    var section = await Diagnostics.ExtraAsync(id, null, progress, cancel.Token, TimeSpan.FromSeconds(o.Seconds));
+    Console.WriteLine();
+    if (section is null)
+    {
+        Console.WriteLine("This check does not apply to this PC (no NVIDIA graphics card found).");
+        return 0;
+    }
+    var text = CheckWriter.ToText(section);
+    Console.WriteLine(text);
+    if (o.JsonPath is not null)
+    {
+        File.WriteAllText(o.JsonPath, System.Text.Json.JsonSerializer.Serialize(section, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+    return SectionCode(section);
+}
+
+static int SectionCode(CheckSection s) => s.State switch { CheckState.Problem => 3, CheckState.Warning => 1, _ => 0 };
+
+async Task<int> Benchmark(Options o)
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Works only on Windows.");
+        return 2;
+    }
+    if (o.CompareFolder is { } folder)
+    {
+        var cmp = Bench.Compare(folder);
+        Console.WriteLine(CheckWriter.ToText(cmp));
+        return SectionCode(cmp);
+    }
+    Console.WriteLine("Benchmark: about one minute. Close games and big programs first.");
+    var progress = new Progress<string>(Console.WriteLine);
+    var (result, section) = await Bench.RunAsync(null, progress, cancel.Token);
+    Console.WriteLine();
+    Console.WriteLine(CheckWriter.ToText(section));
+    if (o.JsonPath is not null)
+    {
+        File.WriteAllText(o.JsonPath, result.ToJson());
+    }
+    return SectionCode(section);
+}
+
+async Task<int> BlackBoxCommand(Options o)
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Works only on Windows.");
+        return 2;
+    }
+    switch (o.Action)
+    {
+        case "install":
+            var (ok, msg) = BlackBox.InstallAutostart();
+            Console.WriteLine(msg);
+            return ok ? 0 : 1;
+        case "uninstall":
+            var (ok2, msg2) = BlackBox.RemoveAutostart();
+            Console.WriteLine(msg2);
+            return ok2 ? 0 : 1;
+        case "list":
+            Console.WriteLine($"Black box files in {BlackBox.Folder}:");
+            foreach (var (file, time) in BlackBox.Saved())
+            {
+                var first = File.ReadLines(file).FirstOrDefault() ?? "";
+                Console.WriteLine($"  {time:yyyy-MM-dd HH:mm}  {Path.GetFileName(file)}");
+                if (first.StartsWith('#'))
+                {
+                    Console.WriteLine("      " + first.TrimStart('#', ' '));
+                }
+            }
+            Console.WriteLine(BlackBox.AutostartInstalled() ? "Starts with Windows: yes." : "Starts with Windows: no (mgc-diag blackbox --install).");
+            return 0;
+        default:
+            Console.WriteLine("Black box recording: keeps the last 10 minutes of temperatures, loads and power, and saves them when");
+            Console.WriteLine("the graphics driver resets or the PC crashes. Leave this window open while you play. Ctrl+C stops.");
+            using (var box = new BlackBox())
+            {
+                if (o.Seconds is > 0 and var secs && o.SecondsSet)
+                {
+                    cancel.CancelAfter(TimeSpan.FromSeconds(secs));
+                }
+                await box.RunAsync(m => Console.WriteLine($"{DateTime.Now:HH:mm:ss} {m}"), cancel.Token);
+            }
+            return 0;
+    }
+}
+
+static int MemTest()
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        return 2;
+    }
+    Console.WriteLine("Starting Windows Memory Diagnostic. Choose \"Restart now and check for problems\".");
+    Console.WriteLine("The test runs before Windows starts (about 10-20 minutes). Afterwards run mgc-diag again: the result shows in the report.");
+    return Diagnostics.StartMemoryTest() ? 0 : 1;
 }
 
 static int FromXml(Options o)
@@ -280,9 +403,14 @@ static Options? Menu()
     Console.WriteLine("  5  Thorough component tests (about 40 minutes)");
     Console.WriteLine("  6  Check for driver and BIOS updates only");
     Console.WriteLine("  7  Event Viewer check only");
+    Console.WriteLine("  8  Stutter check: which driver causes stutters (60 s, needs administrator)");
+    Console.WriteLine("  9  Benchmark (about 1 minute, compared with earlier runs)");
+    Console.WriteLine("  B  Black box: record the last 10 minutes before a crash (leave it running)");
+    Console.WriteLine("  N  Network check: ping, jitter, packet loss");
+    Console.WriteLine("  M  Full RAM test with Windows Memory Diagnostic (restarts the PC)");
     Console.WriteLine("  Q  Quit");
     Console.WriteLine();
-    Console.Write("Choose 1-7: ");
+    Console.Write("Choose: ");
     var key = Console.ReadKey().KeyChar;
     Console.WriteLine();
     Console.WriteLine();
@@ -295,6 +423,11 @@ static Options? Menu()
         '5' => new Options("test") { Thorough = true },
         '6' => new Options("updates"),
         '7' => new Options("events"),
+        '8' => new Options("stutter"),
+        '9' => new Options("bench"),
+        'b' or 'B' => new Options("blackbox"),
+        'n' or 'N' => new Options("network"),
+        'm' or 'M' => new Options("memtest"),
         _ => null,
     };
 }
@@ -311,6 +444,18 @@ static void PrintHelp() => Console.WriteLine("""
       mgc-diag updates             newest GPU driver, Windows Update driver and BIOS updates
       mgc-diag test [cpu ram disk gpu]   component tests (all four when none named)
       mgc-diag health              short health summary as JSON (for the MGC PC client)
+      mgc-diag setup               gaming setup: refresh rate, RAM speed (XMP), power plan, Game Mode...
+      mgc-diag network             adapters, ping, jitter and packet loss, DNS
+      mgc-diag smart               full disk health (SATA SMART, NVMe health log; administrator)
+      mgc-diag dumps               bluescreen and GPU hang dumps: stop codes and drivers (administrator)
+      mgc-diag reliability         Windows Reliability Monitor: what changed before problems started
+      mgc-diag gpulimits           NVIDIA: PCIe link and what is limiting the card (heat, power)
+      mgc-diag stutter [--seconds N]     driver latency (DPC/ISR) per driver (administrator)
+      mgc-diag bench               benchmark, saved and compared with earlier runs
+      mgc-diag bench --compare DIR       compare the benchmark files of several PCs in one folder
+      mgc-diag blackbox            record the last 10 minutes before a crash (--install: start with
+                                   Windows, --uninstall, --list: saved recordings)
+      mgc-diag memtest             start Windows Memory Diagnostic (full RAM test at restart)
 
     Options:
       --days N            how many days of Event Viewer to check (default 14)
@@ -338,8 +483,13 @@ internal sealed record Options(string Command)
     public bool Thorough { get; init; }
     public double? Minutes { get; init; }
     public IReadOnlyList<string> Tests { get; init; } = [];
+    public int Seconds { get; init; } = 60;
+    public bool SecondsSet { get; init; }
+    public string? CompareFolder { get; init; }
+    public string? Action { get; init; }
 
-    private static readonly string[] Commands = ["check", "events", "hw", "updates", "test", "health"];
+    private static readonly string[] Commands =
+        ["check", "events", "hw", "updates", "test", "health", "setup", "network", "smart", "dumps", "reliability", "gpulimits", "stutter", "bench", "blackbox", "memtest"];
 
     public static Options? Parse(string[] args)
     {
@@ -377,6 +527,16 @@ internal sealed record Options(string Command)
                     break;
                 case "--log" when i + 1 < args.Length:
                     o = o with { LogPath = args[++i], Watch = true };
+                    break;
+                case "--seconds" when i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sec) && sec > 0:
+                    o = o with { Seconds = sec, SecondsSet = true };
+                    i++;
+                    break;
+                case "--compare" when i + 1 < args.Length && o.Command == "bench":
+                    o = o with { CompareFolder = args[++i] };
+                    break;
+                case "--install" or "--uninstall" or "--list" or "--run" when o.Command == "blackbox":
+                    o = o with { Action = args[i][2..] };
                     break;
                 case "--watch":
                     o = o with { Watch = true };

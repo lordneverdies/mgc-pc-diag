@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Mgc.Diag.Checks;
 using Mgc.Diag.Online;
 using Mgc.Diag.Rules;
 using Mgc.Diag.Testing;
@@ -19,6 +20,9 @@ public sealed record HealthIncident(DateTimeOffset Time, string Verdict, string 
 public sealed record HealthFinding(string Code, string Severity, string Title, int Count, DateTimeOffset Last);
 
 public sealed record HealthTest(string Component, string Status, string Summary, DateTimeOffset? When);
+
+/// <summary>One extra check (setup, network, smart, dumps, reliability, gpu_link, stutter, bench) in short.</summary>
+public sealed record HealthCheck(string Id, string State, string Headline);
 
 /// <summary>
 /// The short health message for the MGC PC client and Hub: small (well under the Hub link's
@@ -42,7 +46,8 @@ public sealed record HealthSummary(
     bool? GpuDriverOutdated,
     float? CpuTempMax,
     float? GpuTempMax,
-    IReadOnlyList<HealthTest> Tests)
+    IReadOnlyList<HealthTest> Tests,
+    IReadOnlyList<HealthCheck>? Checks = null)
 {
     public const int CurrentVersion = 1;
 
@@ -74,15 +79,19 @@ public sealed record HealthSummary(
 
         var failedTests = r.Tests.Where(t => t.Status == TestStatus.Fail).ToList();
         var worst = events?.Worst ?? Severity.Info;
-        var status = failedTests.Count > 0 || worst >= Severity.Error && crashes7 > 0 || graphics7 >= 7 ? HealthStatus.Problem
-            : worst >= Severity.Warning || r.Tests.Any(t => t.Status == TestStatus.Warning) || outdated == true || graphics7 > 0 ? HealthStatus.Warning
+        var diskFailing = r.Extra.Any(c => c.Id == "smart" && c.State == CheckState.Problem);
+        var extraWarn = r.Extra.Any(c => c.State >= CheckState.Warning);
+        var status = diskFailing || failedTests.Count > 0 || worst >= Severity.Error && crashes7 > 0 || graphics7 >= 7 ? HealthStatus.Problem
+            : worst >= Severity.Warning || r.Tests.Any(t => t.Status == TestStatus.Warning) || outdated == true || graphics7 > 0 || extraWarn ? HealthStatus.Warning
             : HealthStatus.Ok;
 
-        var headline = failedTests.Count > 0 ? $"{string.Join(", ", failedTests.Select(t => t.Component))} test failed: {failedTests[0].Summary}"
+        var headline = diskFailing ? "Disk health problem: " + r.Extra.First(c => c.Id == "smart").Headline
+            : failedTests.Count > 0 ? $"{string.Join(", ", failedTests.Select(t => t.Component))} test failed: {failedTests[0].Summary}"
             : incidents.Count > 0 && crashes7 > 0 ? $"{crashes7} crash(es) or black screen(s) in the last 7 days. Latest: {incidents[0].Verdict}"
             : graphics7 > 0 ? $"{graphics7} graphics problem(s) in the last 7 days"
             : outdated == true ? $"Graphics driver {nvidia!.FriendlyDriverVersion} is out of date (newest {newest})"
-            : status == HealthStatus.Ok ? "No problems found" : findings.FirstOrDefault()?.Title ?? "Minor warnings";
+            : status == HealthStatus.Ok ? "No problems found"
+            : findings.FirstOrDefault()?.Title ?? r.Extra.Where(c => c.State >= CheckState.Warning).Select(c => c.Title + ": " + c.Headline).FirstOrDefault() ?? "Minor warnings";
 
         var s = new HealthSummary(
             CurrentVersion, computer, r.Created, status, Trim(headline, 200),
@@ -93,7 +102,8 @@ public sealed record HealthSummary(
             findings.Take(10).Select(f => new HealthFinding(f.RuleCode, f.Severity.ToString().ToLowerInvariant(), f.Title, f.Count, f.Last)).ToList(),
             nvidia?.Name, nvidia?.FriendlyDriverVersion, newest, outdated,
             Max("Cpu"), Max("Gpu"),
-            r.Tests.Select(t => new HealthTest(t.Component, t.Status.ToString().ToLowerInvariant(), Trim(t.Summary, 300), r.Created)).ToList());
+            r.Tests.Select(t => new HealthTest(t.Component, t.Status.ToString().ToLowerInvariant(), Trim(t.Summary, 300), r.Created)).ToList(),
+            r.Extra.Count == 0 ? null : r.Extra.Select(c => new HealthCheck(c.Id, c.State.ToString().ToLowerInvariant(), Trim(c.Headline, 300))).ToList());
 
         // Stay under the cap even with odd data.
         while (Encoding.UTF8.GetByteCount(s.ToJson()) > MaxBytes && (s.Notes.Count > 0 || s.Findings.Count > 3))

@@ -1,6 +1,6 @@
 ; Inno Setup script for MGC PC Diagnostics. Built by CI: iscc /DAppVersion=x.y.z /DSourceDir=..\publish setup.iss
 #ifndef AppVersion
-  #define AppVersion "0.3.0"
+  #define AppVersion "0.4.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\publish"
@@ -38,3 +38,7 @@ Name: "{autodesktop}\MGC PC Diagnostics"; Filename: "{app}\MGC PC Diagnostics.ex
 
 [Run]
 Filename: "{app}\MGC PC Diagnostics.exe"; Description: "Open MGC PC Diagnostics now"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; Remove the black box start-up task if it was turned on.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""MGC PC Diagnostics Black Box"" /F"; Flags: runhidden; RunOnceId: "RemoveBlackBoxTask"

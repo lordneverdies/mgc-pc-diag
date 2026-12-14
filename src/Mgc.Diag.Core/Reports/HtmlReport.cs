@@ -146,6 +146,35 @@ public static class HtmlReport
             }
         }
 
+        foreach (var c in r.Extra)
+        {
+            sb.Append($"<h2>{H(c.Title)}</h2><div class=\"card\">");
+            if (c.Problem is { Length: > 0 } cp)
+            {
+                sb.Append($"<div class=\"muted\">{H(cp)}</div>");
+            }
+            if (c.Items.Count > 0)
+            {
+                sb.Append("<table>");
+                foreach (var i in c.Items)
+                {
+                    var lbl = Mgc.Diag.Checks.CheckWriter.Label(i.State);
+                    sb.Append($"<tr><th>{H(i.Name)}</th><td>{(lbl.Length > 0 ? $"<span class=\"badge {i.State.ToString().ToLowerInvariant()}\">{lbl}</span> " : "")}{H(i.Value)}");
+                    if (i.Advice is { Length: > 0 } a && i.State >= Mgc.Diag.Checks.CheckState.Warning)
+                    {
+                        sb.Append($"<div class=\"small\">{H(a)}</div>");
+                    }
+                    sb.Append("</td></tr>");
+                }
+                sb.Append("</table>");
+            }
+            if (c.Notes.Count > 0)
+            {
+                sb.Append("<ul class=\"small\">" + string.Concat(c.Notes.Select(n => $"<li>{H(n)}</li>")) + "</ul>");
+            }
+            sb.Append("</div>");
+        }
+
         if (r.Updates is { } u && r.Pc is { } upc)
         {
             sb.Append("<h2>Updates</h2><div class=\"card\"><pre style=\"white-space:pre-wrap;font:inherit;margin:0\">");

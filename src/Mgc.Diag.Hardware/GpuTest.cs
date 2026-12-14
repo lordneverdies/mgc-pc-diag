@@ -54,6 +54,9 @@ public sealed class GpuTest
         public uint Pad1;
     }
 
+    /// <summary>Speed measured during the last run, for the benchmark: billions of shader loop steps per second, times 10.</summary>
+    public double Score { get; private set; }
+
     public async Task<TestResult> RunAsync(TimeSpan duration, ISensorFeed sensors, SafetyLimits limits,
         IProgress<TestProgress>? progress = null, CancellationToken cancel = default)
     {
@@ -62,7 +65,7 @@ public sealed class GpuTest
         return result with { Peaks = watch.Peaks() };
     }
 
-    private static TestResult Run(TimeSpan duration, SensorWatch watch, IProgress<TestProgress>? progress)
+    private TestResult Run(TimeSpan duration, SensorWatch watch, IProgress<TestProgress>? progress)
     {
         var clock = Stopwatch.StartNew();
         var details = new List<string>();
@@ -139,6 +142,7 @@ public sealed class GpuTest
 
             var reference = RunOnce(iters, 1);
             long rounds = 0, badRounds = 0, badValues = 0;
+            var loop = Stopwatch.StartNew();
             while (clock.Elapsed < duration && !stop.IsCancellationRequested)
             {
                 var got = RunOnce(iters, 6); // about 0.7 s of full load per check
@@ -159,6 +163,7 @@ public sealed class GpuTest
                 progress?.Report(new TestProgress("GPU", Math.Min(1, clock.Elapsed / duration), $"Full load, {rounds} checks, {badRounds} with errors"));
             }
 
+            Score = rounds == 0 ? 0 : rounds * 6.0 * Elements * iters / loop.Elapsed.TotalSeconds / 1e9 * 10;
             details.Add($"{rounds} checks of {Elements:N0} results each in {clock.Elapsed.TotalSeconds:0} s.");
             if (badRounds > 0)
             {

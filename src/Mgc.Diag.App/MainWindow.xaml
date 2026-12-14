@@ -205,6 +205,75 @@
                 </DockPanel>
             </TabItem>
 
+            <!-- MORE CHECKS -->
+            <TabItem Header="  More checks  ">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#5D6473"
+                                       Text="Extra checks. The first six also run with &quot;Run full check&quot;. Disk health, crash dumps and the stutter check need &quot;Restart as administrator&quot;."/>
+                            <WrapPanel x:Name="ExtraButtons">
+                                <Button Content="Gaming setup" Tag="setup" Click="OnExtra" ToolTip="Refresh rate, RAM speed (XMP/EXPO), power plan, Game Mode, restart needed, free space"/>
+                                <Button Content="Disk health (SMART)" Tag="smart" Click="OnExtra" ToolTip="SSD life, bad sectors, errors, temperature"/>
+                                <Button Content="Crash dumps" Tag="dumps" Click="OnExtra" ToolTip="Stop codes and drivers from bluescreen and GPU hang dumps"/>
+                                <Button Content="Reliability history" Tag="reliability" Click="OnExtra" ToolTip="Did problems start after a driver or update was installed?"/>
+                                <Button Content="GPU limits and PCIe" Tag="gpu_link" Click="OnExtra" ToolTip="NVIDIA: what slows the card down (heat, power) and the PCIe link speed"/>
+                                <Button Content="Network" Tag="network" Click="OnExtra" ToolTip="Ping, jitter, packet loss, link speed, DNS"/>
+                                <Button Content="Stutter check (60 s)" Tag="stutter" Click="OnExtra" ToolTip="Which driver blocks the CPU (DPC/ISR latency). Play or use the PC normally while it runs."/>
+                                <Button Content="Benchmark (1 min)" Tag="bench" Click="OnExtra" ToolTip="CPU, RAM, disk and GPU speed, compared with earlier runs"/>
+                                <Button Content="Compare PCs..." Click="OnCompareBench" ToolTip="Pick a folder with benchmark files from several PCs"/>
+                                <Button Content="Full RAM test (restarts)" Click="OnMemTest" ToolTip="Windows Memory Diagnostic: tests all RAM before Windows starts"/>
+                            </WrapPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <TextBlock Text="Black box:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <Button x:Name="BlackBoxButton" Content="Start recording" Click="OnBlackBox"
+                                        ToolTip="Keeps the last 10 minutes of temperatures, loads and power, and saves them when the graphics driver resets or the PC crashes"/>
+                                <CheckBox x:Name="BlackBoxAuto" Content="Start with Windows" VerticalAlignment="Center" Margin="4,0,12,0" Click="OnBlackBoxAuto"/>
+                                <Button Content="Open recordings" Click="OnBlackBoxFolder"/>
+                                <TextBlock x:Name="BlackBoxText" VerticalAlignment="Center" Foreground="#5D6473" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="ExtraResults">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border CornerRadius="10" Padding="10,2" Background="{Binding Background}" Margin="0,0,10,0">
+                                                    <TextBlock Text="{Binding Label}" FontWeight="Bold" Foreground="{Binding Foreground}"/>
+                                                </Border>
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Foreground="#5D6473" Margin="0,6,0,0" Visibility="{Binding ProblemVisibility}"/>
+                                            <ItemsControl ItemsSource="{Binding Items}" Margin="0,6,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,2">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="260"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding Name}" Foreground="#5D6473" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                                                            <StackPanel Grid.Column="1">
+                                                                <TextBlock Text="{Binding Value}" Foreground="{Binding Color}" TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding Advice}" Foreground="#5D6473" FontSize="12.5" TextWrapping="Wrap" Visibility="{Binding AdviceVisibility}"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock Text="{Binding Notes}" TextWrapping="Wrap" Foreground="#5D6473" FontSize="12.5" Margin="0,6,0,0" Visibility="{Binding NotesVisibility}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
+
             <!-- UPDATES -->
             <TabItem Header="  Updates  ">
                 <DockPanel>

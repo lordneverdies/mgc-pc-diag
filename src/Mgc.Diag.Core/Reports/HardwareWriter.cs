@@ -183,6 +183,10 @@ public static class FullText
         {
             sb.AppendLine().Append(HardwareWriter.Updates(u, p));
         }
+        foreach (var c in r.Extra)
+        {
+            sb.AppendLine().Append(Mgc.Diag.Checks.CheckWriter.ToText(c));
+        }
         if (r.Sensors.Count > 0)
         {
             sb.AppendLine().AppendLine("SENSORS AT THE TIME OF THE REPORT").Append(HardwareWriter.Sensors(r.Sensors, showMinMax: false));

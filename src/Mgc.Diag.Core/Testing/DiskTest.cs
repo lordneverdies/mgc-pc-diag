@@ -93,7 +93,7 @@ public sealed class DiskTest
         return new TestResult("Disk", cancel.IsCancellationRequested && status == TestStatus.Pass ? TestStatus.Skipped : status, summary, details, clock.Elapsed, []);
     }
 
-    private (double WriteMbs, double ReadMbs, int BadBlocks) SpeedTest(long size, IProgress<TestProgress>? progress, CancellationToken cancel)
+    public (double WriteMbs, double ReadMbs, int BadBlocks) SpeedTest(long size, IProgress<TestProgress>? progress, CancellationToken cancel)
     {
         var path = Path.Combine(Folder, $"mgc-diag-disktest-{Environment.ProcessId}.tmp");
         var blocks = (int)(size / Block);

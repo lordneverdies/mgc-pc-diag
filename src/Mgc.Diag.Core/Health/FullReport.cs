@@ -1,4 +1,5 @@
 using Mgc.Diag.Analysis;
+using Mgc.Diag.Checks;
 using Mgc.Diag.Online;
 using Mgc.Diag.Pc;
 using Mgc.Diag.Testing;
@@ -12,4 +13,9 @@ public sealed record FullReport(
     ScanReport? Events,
     UpdateReport? Updates,
     IReadOnlyList<SensorReading> Sensors,
-    IReadOnlyList<TestResult> Tests);
+    IReadOnlyList<TestResult> Tests,
+    IReadOnlyList<CheckSection>? Checks = null)
+{
+    /// <summary>The extra checks (gaming setup, network, disk health, crash dumps...), never null.</summary>
+    public IReadOnlyList<CheckSection> Extra => Checks ?? [];
+}

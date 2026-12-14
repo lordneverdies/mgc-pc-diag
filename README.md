@@ -17,6 +17,7 @@ and report each club PC's health to the Hub. Nothing in mgc-pc-client depends on
 | 3 | Component tests: CPU, RAM, disk, GPU, with temperatures logged | Each runs cleanly on a real PC and saves a result | Built; CI runs them on a virtual machine |
 | 4 | PC hub can check club PCs | The hub shows real results from at least two club PCs | Library side done ([contract](docs/pc-client-integration.md)); mgc-pc-client not changed yet |
 | 5 | Window app, installer, report export | Installs on a clean Windows 11 Pro PC and exports a report | Built; waiting for an install on a real PC |
+| + | Extra checks (v0.4): crash dumps, GPU limits and PCIe link, black box, gaming setup, network, benchmark, stutter check, full disk health, reliability history, full RAM test | Each gives a sensible result on Emilian's laptop | Built; CI runs them on a virtual machine |
 
 ## Run it
 
@@ -25,8 +26,8 @@ and report each club PC's health to the Hub. Nothing in mgc-pc-client depends on
 - Console version, no install: https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/mgc-diag-win-x64.zip
 
 `MGC PC Diagnostics.exe` is the window app: Overview (health, PC details, problems per day),
-Live sensors (with CSV recording), Crashes and errors, Component tests, Updates, and Save report
-(HTML or text). `mgc-diag.exe` is the console version (double-click for a menu). From a terminal:
+Live sensors (with CSV recording), Crashes and errors, Component tests, More checks, Updates, and
+Save report (HTML or text). `mgc-diag.exe` is the console version (double-click for a menu). From a terminal:
 
 ```
 mgc-diag                     full check: PC details, Event Viewer crashes, updates, sensors
@@ -35,7 +36,22 @@ mgc-diag hw --watch          live sensors with min and max (add --log sensors.cs
 mgc-diag updates             newest NVIDIA driver, Windows Update driver and BIOS offers
 mgc-diag test [cpu ram disk gpu] [--thorough | --minutes N]   component tests
 mgc-diag health              short JSON health summary (for the MGC PC client)
+mgc-diag setup               gaming setup: refresh rate, RAM speed (XMP/EXPO), power plan, Game Mode, restart needed
+mgc-diag network             adapters, ping, jitter, packet loss, DNS
+mgc-diag smart               full disk health: SATA SMART and the NVMe health log (administrator)
+mgc-diag dumps               bluescreen and GPU hang dumps: stop codes and the drivers in them (administrator)
+mgc-diag reliability         Reliability Monitor: did problems start after a driver or update?
+mgc-diag gpulimits           NVIDIA: what limits the card (heat, power brake) and the PCIe link speed
+mgc-diag stutter --seconds 60    which driver causes stutters (DPC/ISR latency; administrator)
+mgc-diag bench               benchmark, saved and compared with this PC's earlier runs
+mgc-diag bench --compare DIR     compare the newest benchmark of every PC in a folder (club PCs)
+mgc-diag blackbox            black box: last 10 minutes before a crash (--install starts it with Windows)
+mgc-diag memtest             Windows Memory Diagnostic, full RAM test at restart
 ```
+
+The full check also runs the quick extra checks (setup, disk health, dumps, reliability, GPU
+limits, network). The stutter check and the benchmark take longer and run only when asked.
+The GPU test also records the PCIe speed and what limited the card under load (NVIDIA).
 
 Run as administrator to also see CPU temperatures. Reports are saved next to the exe.
 See [docs/how-to-run.md](docs/how-to-run.md) for details.
@@ -55,6 +71,8 @@ Exit codes: 0 nothing found, 1 warnings only, 3 errors or crashes found, 2 wrong
 - `src/Mgc.Diag.Hardware`: Windows-only collection: WMI (`PcInfoReader`), LibreHardwareMonitor (`SensorReader`), NVIDIA and Windows Update checks (`OnlineChecks`).
 - `src/Mgc.Diag.Core/Testing`: CPU, RAM and disk tests; `Health`: `FullReport`, `HealthSummary`; `Reports/HtmlReport.cs`.
 - `src/Mgc.Diag.Hardware/GpuTest.cs`, `TestSuite.cs`, `Diagnostics.cs`: GPU test and the one entry point for a check.
+- `src/Mgc.Diag.Core/Checks`: the extra checks' parsers and advice (nvidia-smi, crash dump headers, SMART/NVMe, setup, network, benchmark, latency, reliability, black box). They all return a `CheckSection`.
+- `src/Mgc.Diag.Hardware`: `NvidiaSmiReader`, `CrashDumpReader`, `SmartReader`, `SetupReader`, `NetworkReader`, `ReliabilityReader`, `LatencyMonitor` (ETW kernel trace), `BlackBox`, `Bench`.
 - `src/Mgc.Diag.Cli`: the `mgc-diag` command.
 - `src/Mgc.Diag.App`: the window app (WPF). `--screenshot file.png` draws each tab with sample data (CI uses it).
 - `installer/setup.iss`: Inno Setup installer. CI builds it and publishes to the `downloads` branch.

@@ -159,6 +159,19 @@ public static class RuleCatalog
             "If it is the same service often, update or reinstall the software it belongs to.",
             Detail: e => e.Value(0) is { Length: > 0 } s ? s : null),
 
+        // ---- Windows Memory Diagnostic (mdsched.exe) results, logged after the restart ----
+        new("memtest_errors",
+            ["Microsoft-Windows-MemoryDiagnostics-Results"], [1202], Severity.Critical, Area.Memory, IsCrash: false,
+            "Windows Memory Diagnostic found RAM errors",
+            "The full memory test that runs at restart found errors. Faulty or unstable RAM causes random bluescreens, game crashes and corrupted files.",
+            "Turn off XMP/EXPO in the BIOS and test again. If errors remain, test one RAM stick at a time to find the bad one and replace it."),
+
+        new("memtest_ok",
+            ["Microsoft-Windows-MemoryDiagnostics-Results"], [1201], Severity.Info, Area.Memory, IsCrash: false,
+            "Windows Memory Diagnostic found no RAM errors",
+            "The full memory test that runs at restart finished without errors, so the RAM is very likely fine.",
+            "Nothing to do."),
+
         new("low_memory",
             ["Microsoft-Windows-Resource-Exhaustion-Detector"], [2004], Severity.Warning, Area.Memory, IsCrash: false,
             "PC ran low on memory",

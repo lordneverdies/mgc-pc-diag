@@ -1,4 +1,5 @@
 using Mgc.Diag.Analysis;
+using Mgc.Diag.Checks;
 using Mgc.Diag.Events;
 using Mgc.Diag.Health;
 using Mgc.Diag.Online;
@@ -45,6 +46,19 @@ internal static class SampleData
             new("CPU", TestStatus.Pass, "No calculation errors at full load.", ["24 threads for 60 s, 1440 blocks of work checked."], TimeSpan.FromMinutes(1), [new SensorPeak("CPU", "Core Max", "Temperature", 92, "°C")]),
             new("GPU", TestStatus.Fail, "The graphics driver stopped responding and was reset during the test. This is the same fault as the black screens in Event Viewer.", ["Graphics card: NVIDIA GeForce RTX 5070 Ti Laptop GPU"], TimeSpan.FromSeconds(38), [new SensorPeak("RTX", "GPU Core", "Temperature", 84, "°C")]),
         ];
-        return new FullReport(now, pc, scan, updates, sensors, tests);
+        var setup = SetupCheck.Evaluate(new SetupFacts(true, [new DisplayFacts("DISPLAY1 (Generic PnP Monitor)", 2560, 1600, 60, 240)], 5, 5600, 2, "Balanced", true, true, [],
+            412_000_000_000, 2_000_000_000_000, TimeSpan.FromDays(3), false));
+        var gpu = NvidiaSmi.Evaluate(
+            [new NvidiaGpuState("NVIDIA GeForce RTX 5070 Ti Laptop GPU", "566.14", 5, 1, 16, 8, ["Idle"], 52, 95, 12, 140, 210, 3090)],
+            [new NvidiaSample(now, 84, 139, 2400, 4, 8, 0x4), new NvidiaSample(now, 87, 140, 2250, 4, 8, 0x80), new NvidiaSample(now, 86, 140, 2300, 4, 8, 0x4)]);
+        var dumps = CrashDumps.Evaluate(
+            [new DumpInfo(@"C:\Windows\LiveKernelReports\WATCHDOG\WD-20261214-1903.dmp", "WATCHDOG", now.AddHours(-2), 0x141, [0, 0, 0, 0], 24, "nvlddmkm.sys", ["nvlddmkm.sys", "dxgkrnl.sys"]),
+             new DumpInfo(@"C:\Windows\LiveKernelReports\WATCHDOG\WD-20261213-2211.dmp", "WATCHDOG", now.AddDays(-1), 0x141, [0, 0, 0, 0], 24, "nvlddmkm.sys", ["nvlddmkm.sys"])], null);
+        var smart = DiskSmartParser.Evaluate([new DiskSmart("Samsung SSD 990 PRO 2TB", null, new NvmeHealth(0, 41, 100, 10, 2, 8.1, 6.4, 310, 1200, 37, 0, 0))], null);
+        var stutter = new LatencyStats();
+        stutter.Add("nvlddmkm.sys", false, 1450);
+        stutter.Add("ndis.sys", false, 310);
+        stutter.Add("acpi.sys", true, 95);
+        return new FullReport(now, pc, scan, updates, sensors, tests, [setup, gpu, dumps, smart, stutter.Evaluate(TimeSpan.FromSeconds(60))]);
     }
 }

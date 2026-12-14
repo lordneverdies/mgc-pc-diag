@@ -72,7 +72,8 @@ To be added to `docs/hub-pc-channel.md` in mgc-pc-client when it is folded in:
   "gpu_driver_outdated": true,
   "cpu_temp_max": 78.0,                      // °C, needs administrator; the PC service runs as SYSTEM
   "gpu_temp_max": 83.0,
-  "tests": [{ "component": "GPU", "status": "fail", "summary": "...", "when": "..." }]
+  "tests": [{ "component": "GPU", "status": "fail", "summary": "...", "when": "..." }],
+  "checks": [{ "id": "smart", "state": "ok", "headline": "No problems found." }]  // extra checks, when run
 }
 ```
 
@@ -80,10 +81,14 @@ Fields that were not measured are left out. Rule codes in `findings` are stable 
 `src/Mgc.Diag.Core/Rules/RuleCatalog.cs` and `docs/how-to-run.md`). New fields may be added;
 existing ones keep their meaning. A breaking change raises `version`.
 
+Ids in `checks`: `setup`, `smart`, `dumps`, `reliability`, `gpu_link`, `network` (all run by the full
+check), and `stutter`, `bench` when those were run. `state` is `info`, `ok`, `warning` or `problem`.
+Turn them off with `CheckOptions.Extras = false`.
+
 ## Status rules
 
-- **problem**: a test failed, or there was a crash in the last 7 days together with error-level
+- **problem**: disk health (SMART) reports a problem, a test failed, or there was a crash in the last 7 days together with error-level
   findings, or 7 or more graphics problems in the last 7 days.
-- **warning**: warning-level findings, a test warning, an out-of-date GPU driver, or any graphics
-  problem in the last 7 days.
+- **warning**: warning-level findings, a test warning, an out-of-date GPU driver, any graphics
+  problem in the last 7 days, or an extra check with a warning or problem.
 - **ok**: none of the above.

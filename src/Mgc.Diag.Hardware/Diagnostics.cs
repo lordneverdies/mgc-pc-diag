@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
+using System.Diagnostics;
 using Mgc.Diag.Analysis;
+using Mgc.Diag.Checks;
 using Mgc.Diag.Health;
 using Mgc.Diag.Online;
 using Mgc.Diag.Pc;
@@ -16,6 +18,9 @@ public sealed record CheckOptions
     public bool Sensors { get; init; } = true;
     public IReadOnlyList<string> Tests { get; init; } = [];
     public TestPlan Plan { get; init; } = TestPlan.Quick;
+
+    /// <summary>The quick extra checks: gaming setup, disk health, crash dumps, reliability, GPU limits, and network when online.</summary>
+    public bool Extras { get; init; } = true;
 }
 
 /// <summary>
@@ -75,7 +80,79 @@ public static class Diagnostics
                 sensors = feed.Read();
             }
         }
-        return new FullReport(DateTimeOffset.Now, pc, events, updates, sensors, tests);
+        var extras = new List<CheckSection>();
+        if (options.Extras)
+        {
+            foreach (var id in QuickChecks)
+            {
+                if (id == "network" && !options.Online)
+                {
+                    continue;
+                }
+                Say($"Checking: {Titles[id]}...");
+                if (await ExtraAsync(id, pc, null, cancel).ConfigureAwait(false) is { } section)
+                {
+                    extras.Add(section);
+                }
+            }
+        }
+        return new FullReport(DateTimeOffset.Now, pc, events, updates, sensors, tests, extras);
+    }
+
+    /// <summary>The extra checks a full check runs. The stutter check and the benchmark take longer and run only on request.</summary>
+    public static readonly string[] QuickChecks = ["setup", "smart", "dumps", "reliability", "gpu_link", "network"];
+
+    public static readonly IReadOnlyDictionary<string, string> Titles = new Dictionary<string, string>
+    {
+        ["setup"] = "gaming setup",
+        ["smart"] = "disk health (SMART)",
+        ["dumps"] = "crash dumps",
+        ["reliability"] = "reliability history",
+        ["gpu_link"] = "graphics card limits and PCIe link",
+        ["network"] = "network",
+        ["stutter"] = "stutter check (driver latency)",
+        ["bench"] = "benchmark",
+    };
+
+    /// <summary>Runs one extra check by id. Returns null when it does not apply (gpu_link without an NVIDIA card).</summary>
+    public static async Task<CheckSection?> ExtraAsync(string id, PcInfo? pc = null, IProgress<string>? progress = null, CancellationToken cancel = default, TimeSpan? stutterTime = null)
+    {
+        try
+        {
+            return id switch
+            {
+                "setup" => await Task.Run(() => SetupReader.Check(pc), cancel).ConfigureAwait(false),
+                "smart" => await Task.Run(SmartReader.Check, cancel).ConfigureAwait(false),
+                "dumps" => await Task.Run(() => CrashDumpReader.Check(), cancel).ConfigureAwait(false),
+                "reliability" => await Task.Run(() => ReliabilityReader.Check(), cancel).ConfigureAwait(false),
+                "gpu_link" => await Task.Run(NvidiaSmiReader.Check, cancel).ConfigureAwait(false),
+                "network" => await NetworkReader.CheckAsync(pc?.IsLaptop ?? PcInfoReader.Read().IsLaptop, cancel: cancel).ConfigureAwait(false),
+                "stutter" => await LatencyMonitor.RunAsync(stutterTime ?? TimeSpan.FromSeconds(60), progress, cancel).ConfigureAwait(false),
+                "bench" => (await Bench.RunAsync(pc, progress, cancel).ConfigureAwait(false)).Section,
+                _ => null,
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return CheckSection.Failed(id, char.ToUpperInvariant(Titles.GetValueOrDefault(id, id)[0]) + Titles.GetValueOrDefault(id, id)[1..], "The check failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Starts Windows Memory Diagnostic (mdsched.exe), which asks to restart and then tests all of
+    /// the RAM before Windows starts. The result shows in the Event Viewer check afterwards.
+    /// </summary>
+    public static bool StartMemoryTest()
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "mdsched.exe")) { UseShellExecute = true });
+            return p is not null;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The short health message for the PC client / Hub.</summary>

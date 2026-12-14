@@ -67,7 +67,7 @@ public static class PcInfoReader
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
 
-    private static (bool? OnCharger, int? Percent) PowerStatus()
+    internal static (bool? OnCharger, int? Percent) PowerStatus()
     {
         try
         {
@@ -85,13 +85,15 @@ public static class PcInfoReader
         }
     }
 
-    private static ManagementBaseObject? First(string query) => All(query).FirstOrDefault();
+    internal static ManagementBaseObject? First(string query) => All(query).FirstOrDefault();
 
-    private static List<ManagementBaseObject> All(string query)
+    internal static List<ManagementBaseObject> All(string query) => AllIn(null, query);
+
+    internal static List<ManagementBaseObject> AllIn(string? scope, string query)
     {
         try
         {
-            using var searcher = new ManagementObjectSearcher(query);
+            using var searcher = scope is null ? new ManagementObjectSearcher(query) : new ManagementObjectSearcher(scope, query);
             return searcher.Get().Cast<ManagementBaseObject>().ToList();
         }
         catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or COMException or PlatformNotSupportedException)
@@ -100,7 +102,7 @@ public static class PcInfoReader
         }
     }
 
-    private static string Str(ManagementBaseObject? o, string name)
+    internal static string Str(ManagementBaseObject? o, string name)
     {
         try
         {
@@ -112,13 +114,13 @@ public static class PcInfoReader
         }
     }
 
-    private static long Long(ManagementBaseObject? o, string name) =>
+    internal static long Long(ManagementBaseObject? o, string name) =>
         long.TryParse(Str(o, name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
-    private static int Int(ManagementBaseObject? o, string name) =>
+    internal static int Int(ManagementBaseObject? o, string name) =>
         int.TryParse(Str(o, name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
-    private static DateTimeOffset? Date(ManagementBaseObject? o, string name)
+    internal static DateTimeOffset? Date(ManagementBaseObject? o, string name)
     {
         var s = Str(o, name);
         if (s.Length < 14)

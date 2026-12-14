@@ -1,0 +1,58 @@
+
+==============NVSMI LOG==============
+
+Timestamp                                              : Sun Dec 14 18:20:11 2026
+Driver Version                                         : 581.57
+CUDA Version                                           : 13.0
+
+Attached GPUs                                          : 1
+GPU 00000000:01:00.0
+    Product Name                                       : NVIDIA GeForce RTX 5070 Ti Laptop GPU
+    Product Brand                                      : GeForce
+    Display Mode                                       : Requested functionality has been deprecated
+    PCI
+        Bus                                            : 0x01
+        Device                                         : 0x00
+        GPU Link Info
+            PCIe Generation
+                Max                                    : 5
+                Current                                : 1
+                Device Current                         : 1
+                Device Max                             : 5
+                Host Max                               : 5
+            Link Width
+                Max                                    : 16x
+                Current                                : 8x
+        Bridge Chip
+            Type                                       : N/A
+    Fan Speed                                          : N/A
+    Performance State                                  : P8
+    Clocks Event Reasons
+        Idle                                           : Active
+        Applications Clocks Setting                    : Not Active
+        SW Power Cap                                   : Not Active
+        HW Slowdown                                    : Not Active
+            HW Thermal Slowdown                        : Active
+            HW Power Brake Slowdown                    : Not Active
+        Sync Boost                                     : Not Active
+        SW Thermal Slowdown                            : Not Active
+        Display Clock Setting                          : Not Active
+    Clocks Event Reasons Counters
+        SW Power Capping                               : 0 us
+        HW Thermal Slowdown                            : 0 us
+    Temperature
+        GPU Current Temp                               : 52 C
+        GPU T.Limit Temp                               : N/A
+        GPU Shutdown Temp                              : 98 C
+        GPU Slowdown Temp                              : 95 C
+    GPU Power Readings
+        Average Power Draw                             : 11.82 W
+        Instantaneous Power Draw                       : 12.04 W
+        Current Power Limit                            : 140.00 W
+    Clocks
+        Graphics                                       : 210 MHz
+        SM                                             : 210 MHz
+        Memory                                         : 405 MHz
+    Max Clocks
+        Graphics                                       : 3090 MHz
+        SM                                             : 3090 MHz

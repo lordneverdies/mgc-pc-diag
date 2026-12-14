@@ -13,6 +13,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Threading;
 using Mgc.Diag.Analysis;
+using Mgc.Diag.Checks;
 using Mgc.Diag.Hardware;
 using Mgc.Diag.Health;
 using Mgc.Diag.Online;
@@ -36,6 +37,8 @@ public partial class MainWindow : Window
     private ScanReport? _events;
     private UpdateReport? _updates;
     private IReadOnlyList<TestResult> _tests = [];
+    private readonly List<CheckSection> _extras = [];
+    private CancellationTokenSource? _blackBoxCancel;
 
     public MainWindow()
     {
@@ -50,6 +53,7 @@ public partial class MainWindow : Window
         {
             if (!_screenshotMode)
             {
+                BlackBoxAuto.IsChecked = await Task.Run(BlackBox.AutostartInstalled);
                 await LoadPcAsync();
             }
         };
@@ -80,6 +84,10 @@ public partial class MainWindow : Window
                 _pc = report.Pc;
                 _events = report.Events;
                 _updates = report.Updates;
+                foreach (var c in report.Extra)
+                {
+                    SetExtra(c);
+                }
                 ShowAll(report);
             });
         }
@@ -184,7 +192,107 @@ public partial class MainWindow : Window
 
     private int SelectedDays() => int.Parse(((ComboBoxItem)DaysBox.SelectedItem).Content.ToString()!, CultureInfo.InvariantCulture);
 
-    private FullReport Current() => new(DateTimeOffset.Now, _pc, _events, _updates, _sensorRows.Count > 0 ? _sensors?.Read() ?? [] : [], _tests);
+    private FullReport Current() => new(DateTimeOffset.Now, _pc, _events, _updates, _sensorRows.Count > 0 ? _sensors?.Read() ?? [] : [], _tests, _extras.ToList());
+
+    // ------------------------------------------------------------------ more checks
+
+    private void SetExtra(CheckSection c)
+    {
+        var i = _extras.FindIndex(x => x.Id == c.Id);
+        if (i >= 0)
+        {
+            _extras[i] = c;
+        }
+        else
+        {
+            _extras.Add(c);
+        }
+        ExtraResults.ItemsSource = _extras.Select(SectionRow.From).ToList();
+        ReportButton.IsEnabled = true;
+    }
+
+    private async void OnExtra(object sender, RoutedEventArgs e)
+    {
+        var id = (string)((Button)sender).Tag;
+        ExtraButtons.IsEnabled = false;
+        try
+        {
+            await Busy($"Checking {Diagnostics.Titles[id]}...", async () =>
+            {
+                var progress = new Progress<string>(m => StatusText.Text = m);
+                var section = await Diagnostics.ExtraAsync(id, _pc, progress);
+                SetExtra(section ?? new CheckSection(id, "Graphics card limits and PCIe link (NVIDIA)", [], ["No NVIDIA graphics card found, so there is nothing to read."]));
+            });
+        }
+        finally
+        {
+            ExtraButtons.IsEnabled = true;
+        }
+    }
+
+    private void OnCompareBench(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Folder with benchmark files (bench-*.json) from several PCs", InitialDirectory = Bench.Folder };
+        if (dialog.ShowDialog(this) == true)
+        {
+            SetExtra(Bench.Compare(dialog.FolderName));
+        }
+    }
+
+    private void OnMemTest(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this,
+                "Windows Memory Diagnostic tests all of the RAM before Windows starts, which takes 10-20 minutes. In the next window choose \"Restart now and check for problems\" (save your work first).\n\nAfterwards, run the full check here: the result shows under Crashes and errors.",
+                "Full RAM test", MessageBoxButton.OKCancel, MessageBoxImage.Information) == MessageBoxResult.OK
+            && !Diagnostics.StartMemoryTest())
+        {
+            StatusText.Text = "Windows Memory Diagnostic did not start.";
+        }
+    }
+
+    private async void OnBlackBox(object sender, RoutedEventArgs e)
+    {
+        if (_blackBoxCancel is not null)
+        {
+            await _blackBoxCancel.CancelAsync();
+            return;
+        }
+        _blackBoxCancel = new CancellationTokenSource();
+        BlackBoxButton.Content = "Stop recording";
+        try
+        {
+            using var box = new BlackBox();
+            await box.RunAsync(m => Dispatcher.Invoke(() => BlackBoxText.Text = m), _blackBoxCancel.Token);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            BlackBoxText.Text = "Error: " + ex.Message;
+        }
+        finally
+        {
+            _blackBoxCancel.Dispose();
+            _blackBoxCancel = null;
+            BlackBoxButton.Content = "Start recording";
+            BlackBoxText.Text = "Stopped. Recordings: " + BlackBox.Folder;
+        }
+    }
+
+    private async void OnBlackBoxAuto(object sender, RoutedEventArgs e)
+    {
+        var on = BlackBoxAuto.IsChecked == true;
+        var (ok, message) = await Task.Run(() => on ? BlackBox.InstallAutostart() : BlackBox.RemoveAutostart());
+        BlackBoxText.Text = message;
+        if (!ok)
+        {
+            BlackBoxAuto.IsChecked = !on;
+        }
+    }
+
+    private void OnBlackBoxFolder(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(BlackBox.Folder);
+        Process.Start(new ProcessStartInfo(BlackBox.Folder) { UseShellExecute = true });
+    }
 
     // ------------------------------------------------------------------ sensors
 
@@ -445,6 +553,7 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         _testCancel?.Cancel();
+        _blackBoxCancel?.Cancel();
         StopSensors();
         _sensors?.Dispose();
     }
@@ -464,6 +573,10 @@ public partial class MainWindow : Window
         ShowAll(sample);
         ApplyReadings(sample.Sensors);
         TestResults.ItemsSource = sample.Tests.Select(TestRow.From).ToList();
+        foreach (var c in sample.Extra)
+        {
+            SetExtra(c);
+        }
         var stem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetFileNameWithoutExtension(path));
         for (var i = 0; i < Tabs.Items.Count; i++)
         {
@@ -560,4 +673,46 @@ public sealed class SensorRow(string key, string group, string kind, string name
         "Data" or "Power" => v.Value.ToString("0.0", CultureInfo.InvariantCulture),
         _ => v.Value.ToString("0", CultureInfo.InvariantCulture),
     }) + " " + unit;
+}
+
+public sealed record ItemRow(string Name, string Value, string? Advice, Brush Color)
+{
+    public Visibility AdviceVisibility => string.IsNullOrEmpty(Advice) ? Visibility.Collapsed : Visibility.Visible;
+}
+
+public sealed class SectionRow
+{
+    public required string Label { get; init; }
+    public required string Title { get; init; }
+    public required string Problem { get; init; }
+    public required IReadOnlyList<ItemRow> Items { get; init; }
+    public required string Notes { get; init; }
+    public required Brush Background { get; init; }
+    public required Brush Foreground { get; init; }
+    public Visibility ProblemVisibility => Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility NotesVisibility => Notes.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    private static Brush B(string hex) => (Brush)new BrushConverter().ConvertFromString(hex)!;
+
+    public static SectionRow From(CheckSection c)
+    {
+        var (fg, bg, label) = c.State switch
+        {
+            CheckState.Ok => ("#17602B", "#DFF3E4", "OK"),
+            CheckState.Warning => ("#7A4B00", "#FFF1D6", "WARNING"),
+            CheckState.Problem => ("#8F1D14", "#FDE1DF", "PROBLEM"),
+            _ => ("#454C5A", "#ECEEF2", c.Problem is { Length: > 0 } ? "NOT CHECKED" : "INFO"),
+        };
+        return new SectionRow
+        {
+            Label = label,
+            Title = c.Title,
+            Problem = c.Problem ?? "",
+            Items = c.Items.Select(i => new ItemRow(i.Name, i.Value, i.State >= CheckState.Warning ? i.Advice : null,
+                B(i.State switch { CheckState.Problem => "#8F1D14", CheckState.Warning => "#7A4B00", CheckState.Ok => "#17602B", _ => "#1D2330" }))).ToList(),
+            Notes = string.Join(Environment.NewLine, c.Notes.Select(n => "• " + n)),
+            Foreground = B(fg),
+            Background = B(bg),
+        };
+    }
 }
