@@ -52,6 +52,19 @@ internal static class Launch
         return null;
     }
 
+    /// <summary>Opens a file with its usual program (a browser for .html).</summary>
+    public static void Open(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // optional
+        }
+    }
+
     public static void OpenInNotepad(string path)
     {
         try

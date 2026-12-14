@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using LibreHardwareMonitor.Hardware;
 using Mgc.Diag.Pc;
+using Mgc.Diag.Testing;
 
 namespace Mgc.Diag.Hardware;
 
@@ -10,7 +11,7 @@ namespace Mgc.Diag.Hardware;
 /// Keep one instance open while watching, so min and max values build up.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class SensorReader : IDisposable
+public sealed class SensorReader : ISensorFeed, IDisposable
 {
     private static readonly HashSet<SensorType> Shown =
     [
@@ -38,12 +39,15 @@ public sealed class SensorReader : IDisposable
     /// <summary>Updates every sensor and returns the readings.</summary>
     public IReadOnlyList<SensorReading> Read()
     {
-        var list = new List<SensorReading>();
-        foreach (var hw in _computer.Hardware)
+        lock (_computer)
         {
-            Collect(hw, hw.Name, list);
+            var list = new List<SensorReading>();
+            foreach (var hw in _computer.Hardware)
+            {
+                Collect(hw, hw.Name, list);
+            }
+            return list;
         }
-        return list;
     }
 
     private static void Collect(IHardware hw, string topName, List<SensorReading> list)

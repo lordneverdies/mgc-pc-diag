@@ -160,3 +160,33 @@ public static class HardwareWriter
             _ => v.Value.ToString("0", CultureInfo.InvariantCulture),
         };
 }
+
+/// <summary>Plain text of a whole <see cref="Mgc.Diag.Health.FullReport"/>.</summary>
+public static class FullText
+{
+    public static string Build(Mgc.Diag.Health.FullReport r)
+    {
+        var sb = new StringBuilder();
+        if (r.Events is { } ev)
+        {
+            sb.Append(ReportWriter.ToText(ev));
+        }
+        else if (r.Pc is { } pc)
+        {
+            ReportWriter.AppendPc(sb, pc);
+        }
+        if (r.Tests.Count > 0)
+        {
+            sb.AppendLine().Append(Mgc.Diag.Testing.TestWriter.ToText(r.Tests));
+        }
+        if (r.Updates is { } u && r.Pc is { } p)
+        {
+            sb.AppendLine().Append(HardwareWriter.Updates(u, p));
+        }
+        if (r.Sensors.Count > 0)
+        {
+            sb.AppendLine().AppendLine("SENSORS AT THE TIME OF THE REPORT").Append(HardwareWriter.Sensors(r.Sensors, showMinMax: false));
+        }
+        return sb.ToString();
+    }
+}

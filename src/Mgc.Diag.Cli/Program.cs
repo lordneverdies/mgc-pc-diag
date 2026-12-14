@@ -3,12 +3,13 @@ using System.Text;
 using Mgc.Diag.Analysis;
 using Mgc.Diag.Cli;
 using Mgc.Diag.Hardware;
-using Mgc.Diag.Pc;
+using Mgc.Diag.Health;
 using Mgc.Diag.Reports;
 using Mgc.Diag.Rules;
 using Mgc.Diag.Sources;
+using Mgc.Diag.Testing;
 
-// mgc-diag: Windows PC diagnostics. See PrintHelp below, or run with --help.
+// mgc-diag: Windows PC diagnostics, console version. See PrintHelp below, or run with --help.
 
 Console.OutputEncoding = Encoding.UTF8;
 var opt = Options.Parse(args);
@@ -33,20 +34,36 @@ if (doubleClick && args.Length == 0)
     }
 }
 
+using var cancel = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cancel.Cancel();
+    Console.WriteLine("Stopping...");
+};
+
 int code;
 try
 {
     code = opt.Command switch
     {
-        "events" => await Events(opt, withPc: false, withOnline: false, withSensors: false),
+        "events" when opt.FromXml is not null => FromXml(opt),
         "hw" => Hardware(opt),
-        "updates" => await UpdatesOnly(),
-        _ => await Events(opt, withPc: true, withOnline: !opt.Offline, withSensors: true),
+        "updates" => await Run(opt with { Days = 1 }, sensors: false, online: true, events: false),
+        "test" => await Run(opt, sensors: true, online: false, events: false),
+        "events" => await Run(opt, sensors: false, online: false, events: true),
+        "health" => await Health(opt),
+        _ => await Run(opt, sensors: true, online: !opt.Offline, events: true),
     };
 }
 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
 {
     Console.Error.WriteLine($"Error: {ex.Message}");
+    code = 1;
+}
+catch (OperationCanceledException)
+{
+    Console.Error.WriteLine("Stopped.");
     code = 1;
 }
 
@@ -60,110 +77,130 @@ return code;
 
 // ---------------------------------------------------------------------------------------------
 
-static async Task<int> Events(Options opt, bool withPc, bool withOnline, bool withSensors)
-{
-    var until = DateTimeOffset.UtcNow;
-    var since = until.AddDays(-opt.Days);
-    IEventSource source;
-    if (opt.FromXml is not null)
-    {
-        source = new XmlFileEventSource(opt.FromXml);
-        since = DateTimeOffset.MinValue;
-        withPc = withOnline = withSensors = false; // the export is from another PC
-    }
-    else if (OperatingSystem.IsWindows())
-    {
-        source = new WindowsEventSource();
-    }
-    else
-    {
-        Console.Error.WriteLine("Reading this PC works only on Windows. Use --from-xml with an exported file.");
-        return 2;
-    }
-
-    PcInfo? pc = null;
-    if (withPc && OperatingSystem.IsWindows())
-    {
-        Console.WriteLine("Reading PC details...");
-        pc = PcInfoReader.Read();
-    }
-
-    Console.WriteLine(opt.FromXml is null ? $"Reading Event Viewer, last {opt.Days} days..." : $"Reading {opt.FromXml}...");
-    var events = source.Read(since).ToList();
-    if (OperatingSystem.IsWindows() && source is WindowsEventSource w)
-    {
-        foreach (var p in w.Problems)
-        {
-            Console.Error.WriteLine($"Warning: could not read {p}");
-        }
-    }
-    if (opt.FromXml is not null && events.Count > 0)
-    {
-        since = events.Min(e => e.Time);
-        until = events.Max(e => e.Time);
-    }
-
-    var report = new Analyzer().Analyze(events, since, until, opt.FromXml is null ? Environment.MachineName : "", pc);
-    var text = new StringBuilder(ReportWriter.ToText(report));
-
-    if (withOnline && pc is not null && OperatingSystem.IsWindows())
-    {
-        Console.WriteLine("Checking online for driver and BIOS updates (Windows Update can take a minute)...");
-        var updates = await OnlineChecks.RunAsync(pc);
-        text.AppendLine().Append(HardwareWriter.Updates(updates, pc));
-    }
-    if (withSensors && OperatingSystem.IsWindows())
-    {
-        Console.WriteLine("Reading sensors...");
-        text.AppendLine().AppendLine("SENSORS RIGHT NOW (for live values over time, run: mgc-diag hw --watch)");
-        text.Append(ReadSensorsOnce());
-    }
-
-    var output = text.ToString();
-    Console.WriteLine();
-    Console.WriteLine(output);
-    var saved = Launch.SaveText(output, $"mgc-diag-report-{DateTime.Now:yyyyMMdd-HHmm}.txt");
-    if (saved is not null)
-    {
-        Console.WriteLine($"Report saved to {saved}");
-        if (Launch.StartedByDoubleClick())
-        {
-            Launch.OpenInNotepad(saved);
-        }
-    }
-    if (opt.JsonPath is not null)
-    {
-        File.WriteAllText(opt.JsonPath, ReportWriter.ToJson(report));
-        Console.WriteLine($"Saved JSON report to {Path.GetFullPath(opt.JsonPath)}");
-    }
-
-    // 0 = nothing serious, 1 = warnings only, 3 = errors or crashes found (2 is bad usage).
-    return report.Worst switch
-    {
-        Severity.Critical or Severity.Error => 3,
-        Severity.Warning => 1,
-        _ => 0,
-    };
-}
-
-static string ReadSensorsOnce()
+async Task<int> Run(Options o, bool sensors, bool online, bool events)
 {
     if (!OperatingSystem.IsWindows())
     {
-        return "";
+        Console.Error.WriteLine("Checking this PC works only on Windows. Use --from-xml with an exported Event Viewer file.");
+        return 2;
     }
-    try
+    var tests = o.Command == "test" ? (o.Tests.Count > 0 ? o.Tests : TestSuite.Components) : [];
+    var plan = o.Minutes is { } m
+        ? new TestPlan(TimeSpan.FromMinutes(m), TimeSpan.FromMinutes(m), TimeSpan.FromMinutes(m), o.Thorough ? 4L << 30 : 1L << 30)
+        : o.Thorough ? TestPlan.Thorough : TestPlan.Quick;
+    if (tests.Count > 0)
     {
-        using var sensors = new SensorReader();
-        sensors.Read();
-        Thread.Sleep(1000); // some values (load, clocks) need two readings
-        return HardwareWriter.Sensors(sensors.Read(), showMinMax: false);
+        Console.WriteLine($"Running tests: {string.Join(", ", tests)}. Press Ctrl+C to stop. The PC will be slow and loud while they run.");
     }
-    catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or IOException or TypeInitializationException or DllNotFoundException)
+
+    var lastLine = "";
+    var progress = new Progress<TestProgress>(p =>
     {
-        return $"Sensors could not be read: {ex.Message}\n";
+        var line = p.Component == "Check" ? p.Message : $"[{p.Component} {p.Fraction:P0}] {p.Message}";
+        if (line == lastLine)
+        {
+            return;
+        }
+        lastLine = line;
+        if (p.Component == "Check" || Console.IsOutputRedirected)
+        {
+            Console.WriteLine(line);
+        }
+        else
+        {
+            Console.Write("\r" + line.PadRight(Math.Max(10, Math.Min(Console.WindowWidth - 1, 119)))[..Math.Max(10, Math.Min(Console.WindowWidth - 1, 119))]);
+        }
+    });
+
+    var report = await Diagnostics.RunAsync(new CheckOptions { Days = o.Days, Online = online, Sensors = sensors, Tests = tests, Plan = plan }, progress, cancel.Token);
+    if (!events)
+    {
+        report = report with { Events = null };
+    }
+    Console.WriteLine();
+    var text = FullText.Build(report);
+    Console.WriteLine(text);
+    Save(report, text, o);
+
+    var worst = report.Tests.Any(t => t.Status == TestStatus.Fail) ? Severity.Error : report.Events?.Worst ?? Severity.Info;
+    if (report.Tests.Any(t => t.Status == TestStatus.Warning) && worst < Severity.Warning)
+    {
+        worst = Severity.Warning;
+    }
+    return ExitCode(worst);
+}
+
+void Save(FullReport report, string text, Options o)
+{
+    var stamp = DateTime.Now.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
+    var txt = Launch.SaveText(text, $"mgc-diag-report-{stamp}.txt");
+    var html = o.HtmlPath is not null
+        ? WriteTo(o.HtmlPath, HtmlReport.Build(report, Environment.MachineName))
+        : Launch.SaveText(HtmlReport.Build(report, Environment.MachineName), $"mgc-diag-report-{stamp}.html");
+    if (txt is not null)
+    {
+        Console.WriteLine($"Report saved to {txt}");
+    }
+    if (html is not null)
+    {
+        Console.WriteLine($"Report saved to {html} (open it in a browser, or send it)");
+        if (Launch.StartedByDoubleClick())
+        {
+            Launch.Open(html);
+        }
+    }
+    if (o.JsonPath is not null && report.Events is { } ev)
+    {
+        File.WriteAllText(o.JsonPath, ReportWriter.ToJson(ev));
+        Console.WriteLine($"Saved JSON report to {Path.GetFullPath(o.JsonPath)}");
     }
 }
+
+static string WriteTo(string path, string content)
+{
+    File.WriteAllText(path, content);
+    return Path.GetFullPath(path);
+}
+
+async Task<int> Health(Options o)
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Works only on Windows.");
+        return 2;
+    }
+    var h = await Diagnostics.HealthAsync(new CheckOptions { Days = o.Days, Online = !o.Offline }, cancel.Token);
+    var json = h.ToJson(indented: true);
+    if (o.JsonPath is not null)
+    {
+        File.WriteAllText(o.JsonPath, json);
+    }
+    Console.WriteLine(json);
+    return h.Status switch { HealthStatus.Problem => 3, HealthStatus.Warning => 1, _ => 0 };
+}
+
+static int FromXml(Options o)
+{
+    var source = new XmlFileEventSource(o.FromXml!);
+    var events = source.Read(DateTimeOffset.MinValue).ToList();
+    var since = events.Count > 0 ? events.Min(e => e.Time) : DateTimeOffset.UtcNow;
+    var until = events.Count > 0 ? events.Max(e => e.Time) : DateTimeOffset.UtcNow;
+    var report = new Analyzer().Analyze(events, since, until);
+    Console.WriteLine(ReportWriter.ToText(report));
+    if (o.JsonPath is not null)
+    {
+        File.WriteAllText(o.JsonPath, ReportWriter.ToJson(report));
+    }
+    return ExitCode(report.Worst);
+}
+
+// 0 = nothing serious, 1 = warnings only, 3 = errors, crashes or failed tests (2 is bad usage).
+static int ExitCode(Severity worst) => worst switch
+{
+    Severity.Critical or Severity.Error => 3,
+    Severity.Warning => 1,
+    _ => 0,
+};
 
 static int Hardware(Options opt)
 {
@@ -232,35 +269,20 @@ static int Hardware(Options opt)
     }
 }
 
-static async Task<int> UpdatesOnly()
-{
-    if (!OperatingSystem.IsWindows())
-    {
-        Console.Error.WriteLine("The update check works only on Windows.");
-        return 2;
-    }
-    var pc = PcInfoReader.Read();
-    var sb = new StringBuilder();
-    ReportWriter.AppendPc(sb, pc);
-    Console.WriteLine(sb);
-    Console.WriteLine("Checking online (Windows Update can take a minute)...");
-    Console.WriteLine();
-    Console.WriteLine(HardwareWriter.Updates(await OnlineChecks.RunAsync(pc), pc));
-    return 0;
-}
-
 static Options? Menu()
 {
-    Console.WriteLine("MGC PC Diagnostics");
+    Console.WriteLine("MGC PC Diagnostics (console). For the window version, open \"MGC PC Diagnostics.exe\".");
     Console.WriteLine();
     Console.WriteLine("  1  Full check: PC details, crashes in Event Viewer, driver and BIOS updates, sensors (recommended)");
     Console.WriteLine("  2  Live hardware view: temperatures, clocks, usage, fans (updates every second)");
     Console.WriteLine("  3  Live hardware view and save to a log file (leave it running while you play)");
-    Console.WriteLine("  4  Check for driver and BIOS updates only");
-    Console.WriteLine("  5  Event Viewer check only");
+    Console.WriteLine("  4  Quick component tests: CPU, RAM, disk, GPU (about 4 minutes)");
+    Console.WriteLine("  5  Thorough component tests (about 40 minutes)");
+    Console.WriteLine("  6  Check for driver and BIOS updates only");
+    Console.WriteLine("  7  Event Viewer check only");
     Console.WriteLine("  Q  Quit");
     Console.WriteLine();
-    Console.Write("Choose 1-5: ");
+    Console.Write("Choose 1-7: ");
     var key = Console.ReadKey().KeyChar;
     Console.WriteLine();
     Console.WriteLine();
@@ -269,61 +291,86 @@ static Options? Menu()
         '1' => new Options("check"),
         '2' => new Options("hw") { Watch = true },
         '3' => new Options("hw") { Watch = true, LogPath = Path.Combine(AppContext.BaseDirectory, $"mgc-diag-sensors-{DateTime.Now:yyyyMMdd-HHmm}.csv") },
-        '4' => new Options("updates"),
-        '5' => new Options("events"),
+        '4' => new Options("test"),
+        '5' => new Options("test") { Thorough = true },
+        '6' => new Options("updates"),
+        '7' => new Options("events"),
         _ => null,
     };
 }
 
 static void PrintHelp() => Console.WriteLine("""
-    mgc-diag - Windows PC diagnostics
+    mgc-diag - Windows PC diagnostics (console version)
 
       mgc-diag                     full check: PC details, Event Viewer crashes, updates, sensors
                                    (double-click shows a menu instead)
       mgc-diag events              Event Viewer check only
       mgc-diag hw                  hardware and sensors, once
       mgc-diag hw --watch          live sensors, every second, with min and max
-      mgc-diag hw --watch --log sensors.csv   live sensors, also saved to a CSV file
-      mgc-diag updates             check online for newer GPU driver, driver and BIOS updates
+      mgc-diag hw --log file.csv   live sensors, also saved to a CSV file
+      mgc-diag updates             newest GPU driver, Windows Update driver and BIOS updates
+      mgc-diag test [cpu ram disk gpu]   component tests (all four when none named)
+      mgc-diag health              short health summary as JSON (for the MGC PC client)
 
     Options:
       --days N            how many days of Event Viewer to check (default 14)
-      --json report.json  also save the Event Viewer result as JSON
-      --offline           skip the online checks in the full check
+      --thorough          longer tests (10-15 minutes each) instead of 1 minute
+      --minutes N         run each test for N minutes
+      --html report.html  where to save the HTML report (default: next to the exe)
+      --json file.json    also save the Event Viewer result (or the health summary) as JSON
+      --offline           skip the online checks
       --from-xml file     check an exported log instead of this PC
                           (export with: wevtutil qe System /f:RenderedXml > file.xml)
 
-    Run as administrator to also see CPU temperatures.
+    Run as administrator to also see CPU temperatures and disk wear.
+    Reports (.txt and .html) are saved next to the exe.
     """);
 
 internal sealed record Options(string Command)
 {
     public int Days { get; init; } = 14;
     public string? JsonPath { get; init; }
+    public string? HtmlPath { get; init; }
     public string? FromXml { get; init; }
     public string? LogPath { get; init; }
     public bool Watch { get; init; }
     public bool Offline { get; init; }
+    public bool Thorough { get; init; }
+    public double? Minutes { get; init; }
+    public IReadOnlyList<string> Tests { get; init; } = [];
+
+    private static readonly string[] Commands = ["check", "events", "hw", "updates", "test", "health"];
 
     public static Options? Parse(string[] args)
     {
         var o = new Options("check");
         var i = 0;
-        if (args.Length > 0 && args[0] is "check" or "events" or "hw" or "updates")
+        if (args.Length > 0 && Commands.Contains(args[0]))
         {
             o = o with { Command = args[0] };
             i = 1;
         }
+        var tests = new List<string>();
         for (; i < args.Length; i++)
         {
             switch (args[i])
             {
+                case "cpu" or "ram" or "disk" or "gpu" when o.Command == "test":
+                    tests.Add(args[i]);
+                    break;
                 case "--days" when i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) && d > 0:
                     o = o with { Days = d };
                     i++;
                     break;
+                case "--minutes" when i + 1 < args.Length && double.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var m) && m > 0:
+                    o = o with { Minutes = m };
+                    i++;
+                    break;
                 case "--json" when i + 1 < args.Length:
                     o = o with { JsonPath = args[++i] };
+                    break;
+                case "--html" when i + 1 < args.Length:
+                    o = o with { HtmlPath = args[++i] };
                     break;
                 case "--from-xml" when i + 1 < args.Length:
                     o = o with { FromXml = args[++i], Command = "events" };
@@ -337,6 +384,9 @@ internal sealed record Options(string Command)
                 case "--offline":
                     o = o with { Offline = true };
                     break;
+                case "--thorough":
+                    o = o with { Thorough = true };
+                    break;
                 case "-h" or "--help" or "/?":
                     return o with { Command = "help" };
                 default:
@@ -349,6 +399,6 @@ internal sealed record Options(string Command)
             Console.Error.WriteLine($"File not found: {o.FromXml}");
             return null;
         }
-        return o;
+        return o with { Tests = tests };
     }
 }

@@ -4,6 +4,7 @@
        WindowsEventSource touches Windows, and it is guarded so the rest builds and tests anywhere. -->
   <PropertyGroup>
     <RootNamespace>Mgc.Diag</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
