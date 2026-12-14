@@ -2,7 +2,12 @@ name: build
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -12,11 +17,23 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test -c Release
-      - run: dotnet publish src/Mgc.Diag.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
-      - name: Smoke test on this runner (exit 0, 1 or 3 are normal results; anything else is a crash)
+
+      - run: dotnet test tests/Mgc.Diag.Core.Tests -c Release
+
+      - name: Publish both apps as single files
         shell: pwsh
         run: |
+          $common = @("-c", "Release", "-r", "win-x64", "--self-contained", "-p:PublishSingleFile=true",
+                      "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true", "-o", "publish")
+          dotnet publish src/Mgc.Diag.Cli @common
+          dotnet publish src/Mgc.Diag.App @common
+          Remove-Item publish/*.pdb
+          Get-ChildItem publish | Format-Table Name, Length
+
+      - name: Smoke test the console app (exit 0, 1 or 3 are normal results; anything else is a crash)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force smoke | Out-Null
           function Run($label, [string[]]$a) {
             Write-Host "===== mgc-diag $label"
             & ./publish/mgc-diag.exe @a
@@ -24,12 +41,77 @@ jobs:
           }
           Run "events" @("events", "--days", "2", "--json", "publish/runner-report.json")
           Run "hw" @("hw")
-          Run "full check" @("--days", "2")
+          Run "full check" @("--days", "2", "--html", "smoke/report.html")
+          Run "tests" @("test", "--minutes", "0.25")
+          Run "health" @("health", "--offline", "--json", "smoke/health.json")
           $r = Invoke-RestMethod "https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/AjaxDriverService.php?func=DriverManualLookup&psid=131&osID=57&languageCode=1033&beta=0&isWHQL=1&dltype=-1&dch=1&upCRD=0&sort1=0&numberOfResults=1"
           Write-Host "NVIDIA newest driver: $($r.IDS[0].downloadInfo.Version)"
           if (-not $r.IDS[0].downloadInfo.Version) { throw "NVIDIA driver lookup changed" }
+          Remove-Item publish/runner-report.json, publish/mgc-diag-report-* -ErrorAction SilentlyContinue
           exit 0
+
+      - name: Screenshots of the window app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          $p = Start-Process -FilePath "publish/MGC PC Diagnostics.exe" -ArgumentList "--screenshot", "$PWD/smoke/window.png" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "window app did not finish the screenshot" }
+          Get-ChildItem smoke
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) { choco install innosetup -y --no-progress | Out-Null; $env:Path += ";${env:ProgramFiles(x86)}\Inno Setup 6" }
+          $version = ([xml](Get-Content src/Mgc.Diag.App/Mgc.Diag.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          iscc /DAppVersion=$version /DSourceDir=..\publish installer\setup.iss
+          Get-ChildItem publish | Format-Table Name, Length
+
       - uses: actions/upload-artifact@v4
         with:
-          name: mgc-diag-win-x64
-          path: publish/mgc-diag.exe
+          name: mgc-pc-diagnostics-win-x64
+          path: |
+            publish/*.exe
+            smoke/
+
+      - name: Publish to the downloads branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dl | Out-Null
+          Copy-Item "publish/MGC PC Diagnostics.exe", "publish/mgc-diag.exe" dl/
+          @"
+          MGC PC Diagnostics
+          
+          MGC PC Diagnostics.exe  - the window app (start here)
+          mgc-diag.exe            - the console version (double-click for a menu)
+          
+          Right-click > Run as administrator to also see CPU temperatures and disk wear.
+          Reports are saved next to the exe (console) or in Documents\MGC PC Diagnostics (window app).
+          "@ | Set-Content dl/README.txt
+          Compress-Archive -Path dl/* -DestinationPath mgc-diag-win-x64.zip -CompressionLevel Optimal
+          $zip = (Get-Item mgc-diag-win-x64.zip).Length; $setup = (Get-Item publish/MGC-PC-Diagnostics-Setup.exe).Length
+          Write-Host "zip $zip bytes, setup $setup bytes"
+          if ($zip -gt 95MB -or $setup -gt 95MB) { throw "Too big for a git file" }
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # One commit only (force-pushed), so old builds do not pile up in the repository.
+          New-Item -ItemType Directory ../downloads | Out-Null
+          Copy-Item mgc-diag-win-x64.zip, publish/MGC-PC-Diagnostics-Setup.exe ../downloads/
+          Copy-Item smoke/*.png ../downloads/ -ErrorAction SilentlyContinue
+          @"
+          # Downloads
+
+          - [MGC-PC-Diagnostics-Setup.exe](https://github.com/${{ github.repository }}/raw/downloads/MGC-PC-Diagnostics-Setup.exe): installer with a Start menu shortcut
+          - [mgc-diag-win-x64.zip](https://github.com/${{ github.repository }}/raw/downloads/mgc-diag-win-x64.zip): no install, unzip and run
+
+          Built from ${{ github.sha }}.
+          "@ | Set-Content ../downloads/README.md
+          $remote = git remote get-url origin
+          $auth = git config --get http.https://github.com/.extraheader
+          Push-Location ../downloads
+          git init -q -b downloads
+          git add -A
+          git commit -q -m "Build from ${{ github.sha }}"
+          git -c "http.https://github.com/.extraheader=$auth" push --force $remote downloads
+          Pop-Location

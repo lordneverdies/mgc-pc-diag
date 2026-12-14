@@ -1,0 +1,224 @@
+<Window x:Class="Mgc.Diag.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MGC PC Diagnostics" Width="1100" Height="760" MinWidth="820" MinHeight="560"
+        Background="#F4F5F7" FontFamily="Segoe UI" FontSize="14"
+        WindowStartupLocation="CenterScreen" Closing="OnClosing">
+    <DockPanel>
+        <!-- Header -->
+        <Border DockPanel.Dock="Top" Background="#1D2330" Padding="18,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="AdminButton" Content="Restart as administrator" Click="OnRestartAdmin"
+                            ToolTip="Needed for CPU temperatures and disk wear"/>
+                    <Button x:Name="ReportButton" Content="Save report..." Click="OnSaveReport" IsEnabled="False"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="MGC PC Diagnostics" Foreground="White" FontSize="20" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SubTitle" Foreground="#AEB6C6" Text="Crashes, hardware, tests and updates for this PC"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Status bar -->
+        <Border DockPanel.Dock="Bottom" Background="#E9EBEF" Padding="12,5">
+            <DockPanel>
+                <ProgressBar x:Name="BusyBar" DockPanel.Dock="Right" Width="160" Height="10" IsIndeterminate="True" Visibility="Collapsed"/>
+                <TextBlock x:Name="StatusText" Text="Ready." Foreground="#454C5A" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
+
+        <TabControl x:Name="Tabs" Margin="10" Padding="10" Background="Transparent">
+            <!-- OVERVIEW -->
+            <TabItem Header="  Overview  ">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <Border x:Name="HealthBadge" DockPanel.Dock="Left" CornerRadius="12" Padding="12,4" Margin="0,0,12,0"
+                                        Background="#ECEEF2" VerticalAlignment="Center">
+                                    <TextBlock x:Name="HealthText" Text="NOT CHECKED" FontWeight="Bold" Foreground="#454C5A"/>
+                                </Border>
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                    <Button x:Name="CheckButton" Content="Run full check" Click="OnFullCheck" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <TextBlock x:Name="Headline" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="15"
+                                           Text="Press &quot;Run full check&quot; to read Event Viewer, check for updates and read the sensors. It takes about a minute."/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" x:Name="NotesCard" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="Summary" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <ItemsControl x:Name="NotesList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <TextBlock Text="•" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                                <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="This PC" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <ItemsControl x:Name="PcList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="130"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Key}" Foreground="#5D6473"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}" x:Name="DaysCard" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="Problems per day (red: graphics, purple: crashes, orange: other)" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <ItemsControl x:Name="DaysList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="220"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Label}" FontSize="12.5"/>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Height="12" VerticalAlignment="Center">
+                                                    <Rectangle Width="{Binding GraphicsWidth}" Fill="#D9534F"/>
+                                                    <Rectangle Width="{Binding CrashWidth}" Fill="#8E44AD"/>
+                                                    <Rectangle Width="{Binding OtherWidth}" Fill="#F0AD4E"/>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="{Binding Counts}" FontSize="12.5" Foreground="#5D6473"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- LIVE SENSORS -->
+            <TabItem Header="  Live sensors  ">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="SensorButton" Content="Start" Click="OnToggleSensors"/>
+                        <CheckBox x:Name="LogCheck" Content="Record to a CSV file while running" VerticalAlignment="Center" Margin="4,0,16,0"/>
+                        <Button Content="Reset min/max" Click="OnResetSensors"/>
+                        <TextBlock x:Name="SensorNote" VerticalAlignment="Center" Foreground="#5D6473" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <TextBlock x:Name="SensorWarnings" DockPanel.Dock="Bottom" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                    <DataGrid x:Name="SensorGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEF0F3" Background="White"
+                              RowBackground="White" AlternatingRowBackground="#FAFBFC" CanUserSortColumns="True">
+                        <DataGrid.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="6,8,0,2"/>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </DataGrid.GroupStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="120"/>
+                            <DataGridTextColumn Header="Sensor" Binding="{Binding Name}" Width="*"/>
+                            <DataGridTextColumn Header="Now" Binding="{Binding Now}" Width="110"/>
+                            <DataGridTextColumn Header="Min" Binding="{Binding Min}" Width="110"/>
+                            <DataGridTextColumn Header="Max" Binding="{Binding Max}" Width="110"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- CRASHES -->
+            <TabItem Header="  Crashes and errors  ">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="Check Event Viewer" Click="OnEventsOnly"/>
+                        <TextBlock Text="Days:" VerticalAlignment="Center" Margin="4,0,6,0"/>
+                        <ComboBox x:Name="DaysBox" Width="70" SelectedIndex="1">
+                            <ComboBoxItem Content="7"/>
+                            <ComboBoxItem Content="14"/>
+                            <ComboBoxItem Content="30"/>
+                            <ComboBoxItem Content="90"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBox x:Name="EventsText" Style="{StaticResource Mono}" Text="Not checked yet."/>
+                </DockPanel>
+            </TabItem>
+
+            <!-- TESTS -->
+            <TabItem Header="  Component tests  ">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Text="Puts each part under full load and checks the results. The PC gets slow, hot and loud while a test runs. A test stops by itself if something gets too hot. Plug in the charger on a laptop."/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <CheckBox x:Name="TestCpu" Content="CPU" IsChecked="True" Margin="0,0,16,0"/>
+                                <CheckBox x:Name="TestRam" Content="RAM" IsChecked="True" Margin="0,0,16,0"/>
+                                <CheckBox x:Name="TestDisk" Content="Disk" IsChecked="True" Margin="0,0,16,0"/>
+                                <CheckBox x:Name="TestGpu" Content="Graphics card" IsChecked="True" Margin="0,0,32,0"/>
+                                <RadioButton x:Name="QuickRadio" Content="Quick (1 min each)" IsChecked="True" Margin="0,0,16,0"/>
+                                <RadioButton x:Name="ThoroughRadio" Content="Thorough (10-15 min each)"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="TestStart" Content="Start tests" Click="OnStartTests" FontWeight="SemiBold"/>
+                                <Button x:Name="TestStop" Content="Stop" Click="OnStopTests" IsEnabled="False"/>
+                                <ProgressBar x:Name="TestProgressBar" Width="260" Height="14" Maximum="1" Margin="8,0"/>
+                                <TextBlock x:Name="TestStatus" VerticalAlignment="Center" Foreground="#5D6473"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="TestResults">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border CornerRadius="10" Padding="10,2" Background="{Binding Background}" Margin="0,0,10,0">
+                                                    <TextBlock Text="{Binding Label}" FontWeight="Bold" Foreground="{Binding Foreground}"/>
+                                                </Border>
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Foreground="#5D6473" FontSize="12.5" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
+
+            <!-- UPDATES -->
+            <TabItem Header="  Updates  ">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="UpdatesButton" Content="Check for updates" Click="OnUpdates"/>
+                        <TextBlock VerticalAlignment="Center" Foreground="#5D6473" TextWrapping="Wrap"
+                                   Text="Newest NVIDIA driver, plus driver and BIOS updates Windows Update offers. Nothing is installed."/>
+                    </StackPanel>
+                    <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                        <Hyperlink x:Name="SupportLink" RequestNavigate="OnLink"><Run x:Name="SupportLinkText" Text=""/></Hyperlink>
+                    </TextBlock>
+                    <TextBox x:Name="UpdatesText" Style="{StaticResource Mono}" TextWrapping="Wrap" Text="Not checked yet."/>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

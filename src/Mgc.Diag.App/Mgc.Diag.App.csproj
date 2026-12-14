@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The window app. Builds on any OS (EnableWindowsTargeting), runs on Windows. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>Mgc.Diag.App</RootNamespace>
+    <AssemblyName>MGC PC Diagnostics</AssemblyName>
+    <Version>0.3.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mgc.Diag.Core\Mgc.Diag.Core.csproj" />
+    <ProjectReference Include="..\Mgc.Diag.Hardware\Mgc.Diag.Hardware.csproj" />
+  </ItemGroup>
+
+</Project>
