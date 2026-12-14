@@ -1,0 +1,25 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test -c Release
+      - run: dotnet publish src/Mgc.Diag.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      - name: Check this runner's own Event Viewer (smoke test; exit 1 or 3 just means problems were found)
+        shell: pwsh
+        run: |
+          ./publish/mgc-diag.exe --days 2 --json publish/runner-report.json
+          if ($LASTEXITCODE -eq 2) { exit 1 } else { exit 0 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mgc-diag-win-x64
+          path: publish/mgc-diag.exe

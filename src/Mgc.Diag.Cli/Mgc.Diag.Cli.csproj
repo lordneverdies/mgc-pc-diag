@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Mgc.Diag.Cli</RootNamespace>
+    <AssemblyName>mgc-diag</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mgc.Diag.Core\Mgc.Diag.Core.csproj" />
+  </ItemGroup>
+
+</Project>

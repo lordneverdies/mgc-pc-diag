@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The diagnostics library. Plain .NET so the MGC PC client can include it later; only
+       WindowsEventSource touches Windows, and it is guarded so the rest builds and tests anywhere. -->
+  <PropertyGroup>
+    <RootNamespace>Mgc.Diag</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Diagnostics.EventLog" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mgc.Diag.Core.Tests" />
+  </ItemGroup>
+
+</Project>
