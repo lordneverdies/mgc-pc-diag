@@ -23,7 +23,7 @@ public static class HardwareWriter
                      .OrderBy(g => Rank(HardwareOrder, g.Key.HardwareKind)).ThenBy(g => g.Key.Hardware))
         {
             sb.AppendLine($"{Label(hw.Key.HardwareKind)}: {hw.Key.Hardware}");
-            foreach (var r in hw.Where(r => r.Value is not null).OrderBy(r => Rank(KindOrder, r.Kind)).ThenBy(r => r.Name))
+            foreach (var r in hw.Where(r => r.Value is not null && !(r.Kind == "Temperature" && r.Value <= 0)).OrderBy(r => Rank(KindOrder, r.Kind)).ThenBy(r => r.Name))
             {
                 var line = $"   {Kind(r.Kind),-12} {r.Name,-30} {Num(r.Value, r.Kind),9} {r.Unit,-4}";
                 if (showMinMax && r.Min is not null && r.Max is not null)
