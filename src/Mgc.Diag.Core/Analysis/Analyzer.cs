@@ -37,7 +37,48 @@ public sealed class Analyzer
             computer = all.Select(e => e.Computer).FirstOrDefault(c => c.Length > 0) ?? "";
         }
 
-        return new ScanReport(computer, since, until, all.Count, Incidents(all, matched), Findings(matched));
+        var findings = Findings(matched);
+        return new ScanReport(computer, since, until, all.Count, Incidents(all, matched), findings, Summarize(matched, all));
+    }
+
+    /// <summary>Graphics hangs at or above this many per day mean a recurring fault, not a one-off.</summary>
+    public double RecurringGraphicsPerDay { get; init; } = 1.0;
+
+    /// <summary>The big picture across the whole period, most important first.</summary>
+    private List<string> Summarize(List<(DiagEvent Raw, FlaggedEvent Event, CrashRule Rule)> matched, List<DiagEvent> all)
+    {
+        var notes = new List<string>();
+        if (all.Count == 0)
+        {
+            return notes;
+        }
+        var days = Math.Max(1.0, (all[^1].Time - all[0].Time).TotalDays);
+
+        var graphics = matched.Where(m => m.Rule.Area == Area.Graphics).ToList();
+        if (graphics.Count >= 3 && graphics.Count / days >= RecurringGraphicsPerDay)
+        {
+            var activeDays = graphics.Select(m => m.Event.Time.UtcDateTime.Date).Distinct().Count();
+            notes.Add($"Recurring graphics fault: {graphics.Count} graphics problems on {activeDays} different days " +
+                $"(about {graphics.Count / days:0} a day). This is not a one-off. The graphics card or its driver keeps " +
+                "failing, and Windows keeps resetting it. Work through these in order: clean reinstall of the graphics " +
+                "driver with DDU (try the latest driver, then an older stable one), remove any GPU overclock or undervolt, " +
+                "check GPU temperature and hotspot under load, reseat the GPU and its power cables (separate cables, not one " +
+                "split cable), then test with another power supply or another graphics card if you can.");
+        }
+        if (matched.Any(m => m.Event.Detail?.Contains("0x1A8", StringComparison.Ordinal) == true))
+        {
+            notes.Add("Windows could not start the graphics driver at least once and switched to the basic display " +
+                "driver (code 0x1A8). That is when the monitor goes black or drops to a low resolution.");
+        }
+        if (matched.Count(m => m.Rule.Code == "hardware_corrected") >= 10)
+        {
+            notes.Add("Many corrected hardware errors. A part or setting is unstable even if nothing has crashed yet.");
+        }
+        if (matched.Count(m => m.Rule.Code is "power_cut") >= 2)
+        {
+            notes.Add("The PC lost power or froze completely more than once. Check the power supply and temperatures first.");
+        }
+        return notes;
     }
 
     private static FlaggedEvent Flag(DiagEvent e, CrashRule rule)

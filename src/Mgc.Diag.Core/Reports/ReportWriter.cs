@@ -39,6 +39,16 @@ public static class ReportWriter
             return sb.ToString();
         }
 
+        if (report.Summary.Count > 0)
+        {
+            sb.AppendLine("SUMMARY");
+            foreach (var note in report.Summary)
+            {
+                Wrap(sb, note, "   ", prefix: " *");
+            }
+            sb.AppendLine();
+        }
+
         sb.AppendLine($"CRASHES, BLACK SCREENS AND UNEXPECTED RESTARTS: {report.Incidents.Count}");
         if (report.Incidents.Count == 0)
         {
@@ -64,8 +74,7 @@ public static class ReportWriter
             {
                 sb.AppendLine($"      {Clock(o.Time)}  Other {o.Level.ToString().ToLowerInvariant()}: {FirstLine(o.Message)}  [{o.Source}]");
             }
-            sb.Append("    What to check:");
-            Wrap(sb, inc.WhatToCheck, "    ", firstIndentDone: true);
+            Wrap(sb, inc.WhatToCheck, "    ", prefix: "    What to check:");
         }
         if (report.Incidents.Count > maxIncidents)
         {
@@ -85,8 +94,7 @@ public static class ReportWriter
             {
                 sb.AppendLine($"    - {d}");
             }
-            sb.Append("    What to check:");
-            Wrap(sb, f.WhatToCheck, "    ", firstIndentDone: true);
+            Wrap(sb, f.WhatToCheck, "    ", prefix: "    What to check:");
         }
         return sb.ToString();
     }
@@ -105,30 +113,25 @@ public static class ReportWriter
         return line.Length > 110 ? line[..107] + "..." : line;
     }
 
-    private static void Wrap(StringBuilder sb, string text, string indent, bool firstIndentDone = false, int width = 100)
+    /// <summary>Word-wraps <paramref name="text"/>; continuation lines start with <paramref name="indent"/>.
+    /// With <paramref name="prefix"/>, that is written first on the current line (e.g. "What to check:").</summary>
+    private static void Wrap(StringBuilder sb, string text, string indent, string? prefix = null, int width = 100)
     {
-        var col = firstIndentDone ? indent.Length + 14 : 0;
-        if (!firstIndentDone)
-        {
-            sb.Append(indent);
-            col = indent.Length;
-        }
+        var line = new StringBuilder(prefix ?? indent);
+        var empty = true;
         foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (col + word.Length + 1 > width && col > indent.Length)
+            var sep = empty && prefix is null ? "" : " ";
+            if (!empty && line.Length + sep.Length + word.Length > width)
             {
-                sb.AppendLine();
-                sb.Append(indent);
-                col = indent.Length;
+                sb.AppendLine(line.ToString());
+                line.Clear().Append(indent);
+                sep = "";
             }
-            else if (col > indent.Length)
-            {
-                sb.Append(' ');
-                col++;
-            }
-            sb.Append(word);
-            col += word.Length;
+            line.Append(sep).Append(word);
+            empty = false;
         }
-        sb.AppendLine();
+        sb.AppendLine(line.ToString());
     }
+
 }

@@ -39,7 +39,8 @@ public sealed record ScanReport(
     DateTimeOffset Until,
     int EventsRead,
     IReadOnlyList<Incident> Incidents,
-    IReadOnlyList<Finding> Findings)
+    IReadOnlyList<Finding> Findings,
+    IReadOnlyList<string> Summary)
 {
     /// <summary>Worst severity found, or Info when nothing was found.</summary>
     public Severity Worst => Findings.Count == 0 ? Severity.Info : Findings.Max(f => f.Severity);

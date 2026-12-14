@@ -34,7 +34,9 @@ public static partial class StopCodes
         new(0x141, "VIDEO_ENGINE_TIMEOUT_DETECTED", "the graphics card stopped responding and Windows reset it", Area.Graphics),
         new(0x193, "VIDEO_DXGKRNL_LIVEDUMP", "the graphics system saved a report after a graphics problem", Area.Graphics),
         new(0x1A1, "WIN32K_CALLOUT_WATCHDOG_LIVEDUMP", "the desktop stopped responding for a while", Area.Graphics),
-        new(0x1A8, "VIDEO_DWMINIT_TIMEOUT_FALLBACK_BDD", "the graphics driver failed to start, so Windows used the basic display driver", Area.Graphics),
+        new(0x1A8, "VIDEO_DWMINIT_TIMEOUT_FALLBACK_BDD", "the graphics driver failed to start, so Windows used the basic display driver. The screen goes black or drops to a low resolution while this happens", Area.Graphics),
+        // No public name; seen together with 0x141, 0x193 and 0x1A8 when the graphics driver keeps crashing.
+        new(0x1B8, "GRAPHICS_LIVEDUMP_1B8", "Windows saved a report about the graphics system. It is usually logged together with graphics card hangs", Area.Graphics),
     ];
 
     public static StopCode? Find(uint code) => Known.FirstOrDefault(k => k.Code == code);
