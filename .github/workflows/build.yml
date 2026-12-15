@@ -120,13 +120,41 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # One commit only (force-pushed), so old builds do not pile up in the repository.
-          New-Item -ItemType Directory ../downloads | Out-Null
-          Copy-Item MGC-PC-Diagnostics.zip, mgc-diag-win-x64.zip, publish/MGC-PC-Diagnostics-Setup.exe ../downloads/
+          # Keeps the installers of the last 3 versions in versions/ (each about 96 MB).
+          $version = ([xml](Get-Content src/Mgc.Diag.App/Mgc.Diag.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          New-Item -ItemType Directory ../downloads/versions -Force | Out-Null
+          git fetch -q --depth 1 origin downloads 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            New-Item -ItemType Directory ../prev -Force | Out-Null
+            git --work-tree=../prev checkout FETCH_HEAD -- versions 2>$null
+            git reset -q
+            if (Test-Path ../prev/versions) { Copy-Item ../prev/versions/*.exe ../downloads/versions/ -ErrorAction SilentlyContinue }
+          }
+          $global:LASTEXITCODE = 0
+          Copy-Item publish/MGC-PC-Diagnostics-Setup.exe "../downloads/versions/MGC-PC-Diagnostics-Setup-$version.exe" -Force
+          Get-ChildItem ../downloads/versions/*.exe |
+            Sort-Object { [version]($_.BaseName -replace '^MGC-PC-Diagnostics-Setup-', '') } -Descending |
+            Select-Object -Skip 3 | Remove-Item
+          Get-ChildItem ../downloads/versions | Format-Table Name, Length
+          Copy-Item MGC-PC-Diagnostics.zip, mgc-diag-win-x64.zip, publish/MGC-PC-Diagnostics-Setup.exe, CHANGELOG.md ../downloads/
+          $lines = Get-Content CHANGELOG.md
+          $changes = @()
+          $inside = $false
+          foreach ($l in $lines) {
+            if ($l -match '^## ') { if ($inside) { break } else { $inside = $true; continue } }
+            if ($inside -and $l -match '^- ') { $changes += $l.Substring(2) }
+          }
+          @{ version = $version; installer = "https://github.com/${{ github.repository }}/raw/downloads/versions/MGC-PC-Diagnostics-Setup-$version.exe"; changes = ($changes -join ' ') } |
+            ConvertTo-Json | Set-Content ../downloads/version.json
+          Get-Content ../downloads/version.json
           Copy-Item smoke/*.png ../downloads/ -ErrorAction SilentlyContinue
           @"
           # Downloads
 
-          - [MGC-PC-Diagnostics-Setup.exe](https://github.com/${{ github.repository }}/raw/downloads/MGC-PC-Diagnostics-Setup.exe): installer with a Start menu shortcut
+          Newest version: $version ([changelog](CHANGELOG.md))
+
+          - [MGC-PC-Diagnostics-Setup.exe](https://github.com/${{ github.repository }}/raw/downloads/MGC-PC-Diagnostics-Setup.exe): installer with a Start menu shortcut (always the newest)
+          - [MGC-PC-Diagnostics-Setup-$version.exe](https://github.com/${{ github.repository }}/raw/downloads/versions/MGC-PC-Diagnostics-Setup-$version.exe): the same installer with its version in the name; older ones are in [versions](versions)
           - [MGC-PC-Diagnostics.zip](https://github.com/${{ github.repository }}/raw/downloads/MGC-PC-Diagnostics.zip): window app, no install
           - [mgc-diag-win-x64.zip](https://github.com/${{ github.repository }}/raw/downloads/mgc-diag-win-x64.zip): console version, no install
 

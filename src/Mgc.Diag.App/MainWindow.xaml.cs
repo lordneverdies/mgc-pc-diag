@@ -56,6 +56,7 @@ public partial class MainWindow : Window
                 BlackBoxAuto.IsChecked = await Task.Run(BlackBox.AutostartInstalled);
                 await LoadPcAsync();
                 await LoadPowerAsync();
+                await CheckForUpdateAsync();
             }
         };
     }
@@ -266,6 +267,16 @@ public partial class MainWindow : Window
 
     private void OnGpuStop(object sender, RoutedEventArgs e) => _gpuCancel?.Cancel();
 
+    private async Task CheckForUpdateAsync()
+    {
+        if (await AppUpdate.NewerAsync(AppUpdate.Current) is { } newer && Uri.TryCreate(newer.Installer, UriKind.Absolute, out var url))
+        {
+            UpdateLink.NavigateUri = url;
+            UpdateRun.Text = $"Version {newer.Version} is available (you have {AppUpdate.Current}). Click to download the installer." + (newer.Changes is { Length: > 0 } c ? " New: " + c : "");
+            UpdateText.Visibility = Visibility.Visible;
+        }
+    }
+
     // ------------------------------------------------------------------ power cap and power supply
 
     private PowerLimitState? _limits;
@@ -416,10 +427,11 @@ public partial class MainWindow : Window
         try
         {
             using var box = new BlackBox();
-            await box.RunAsync(m => Dispatcher.Invoke(() => BlackBoxText.Text = m), _blackBoxCancel.Token);
+            await box.RunAsync(m => Dispatcher.BeginInvoke(() => BlackBoxText.Text = m), _blackBoxCancel.Token);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            CrashLog.Write("black box", ex);
             BlackBoxText.Text = "Error: " + ex.Message;
         }
         finally

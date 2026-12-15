@@ -39,7 +39,15 @@ public sealed class BlackBox : IDisposable
     public async Task RunAsync(Action<string>? say = null, CancellationToken cancel = default)
     {
         Directory.CreateDirectory(Folder);
-        say?.Invoke(RescuePrevious());
+        CrashLog.Step("black box: start");
+        try
+        {
+            say?.Invoke(RescuePrevious());
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("black box: earlier recording", ex);
+        }
         try
         {
             PowerCap.ApplySaved();
@@ -84,9 +92,14 @@ public sealed class BlackBox : IDisposable
                     Flush();
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // keep recording
+                if (tick % 60 == 0)
+                {
+                    CrashLog.Write("black box reading", ex);
+                }
+                tick++;
             }
             var wait = TimeSpan.FromSeconds(1) - start.Elapsed;
             if (wait > TimeSpan.Zero)
@@ -101,7 +114,14 @@ public sealed class BlackBox : IDisposable
                 }
             }
         }
-        Flush();
+        try
+        {
+            Flush();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        CrashLog.Step("black box: stopped");
     }
 
     internal static BlackBoxSample Sample(IReadOnlyList<SensorReading> r, string? limits)
@@ -170,8 +190,9 @@ public sealed class BlackBox : IDisposable
             Prune();
             say?.Invoke($"Saved {Path.GetFileName(path)}: {BlackBoxLog.Summarize(snap)}");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
+            CrashLog.Write("black box save", ex);
         }
     }
 
@@ -236,10 +257,19 @@ public sealed class BlackBox : IDisposable
             var w = new EventLogWatcher(new EventLogQuery(log, PathType.LogName, xpath));
             w.EventRecordWritten += (_, e) =>
             {
-                using var rec = e.EventRecord;
-                if (rec is not null && (when is null || when(rec)))
+                // This runs on a Windows event thread: an error here would close the whole program.
+                try
                 {
-                    Save(what, say);
+                    using var rec = e.EventRecord;
+                    if (rec is not null && (when is null || when(rec)))
+                    {
+                        CrashLog.Step("black box: event " + what);
+                        Save(what, say);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Write("black box event " + what, ex);
                 }
             };
             w.Enabled = true;
