@@ -161,7 +161,7 @@ public sealed partial record GpuEvidence(
         if (nvidia > 0 && nvidia >= amd && nvidia >= intel)
         {
             card = nvCard ?? new GpuInfo("NVIDIA graphics card", "", null, null);
-            reasons.Add($"{nvidia} errors from the NVIDIA driver (nvlddmkm)");
+            reasons.Add($"{nvidia} error{(nvidia == 1 ? "" : "s")} from the NVIDIA driver (nvlddmkm)");
             if (crashModulesNvidia > 0)
             {
                 reasons.Add($"{crashModulesNvidia} program crash(es) inside NVIDIA files");
@@ -170,12 +170,12 @@ public sealed partial record GpuEvidence(
         else if (amd > 0 && amd >= intel)
         {
             card = amdCard ?? new GpuInfo("AMD graphics", "", null, null);
-            reasons.Add($"{amd} errors from the AMD driver");
+            reasons.Add($"{amd} error{(amd == 1 ? "" : "s")} from the AMD driver");
         }
         else if (intel > 0)
         {
             card = intelCard ?? new GpuInfo("Intel graphics", "", null, null);
-            reasons.Add($"{intel} errors from the Intel graphics driver");
+            reasons.Add($"{intel} error{(intel == 1 ? "" : "s")} from the Intel graphics driver");
         }
         else if (hangs > 0)
         {
@@ -236,7 +236,7 @@ public static class GpuVerdict
     /// <summary>Short names for the chances list.</summary>
     public static string ShortName(GpuCause c) => c switch
     {
-        GpuCause.Power => "Power (power supply, 12V-2x6 cable)",
+        GpuCause.Power => "Power (PSU, 12V-2x6 cable)",
         GpuCause.Heat => "Heat",
         GpuCause.Vram => "Video memory / unstable card",
         GpuCause.Driver => "Driver or firmware",
@@ -323,10 +323,8 @@ public static class GpuVerdict
         }
         if (events.Card is not null || recent.Count > 0)
         {
-            foreach (var (cause, percent) in Chances(hints))
-            {
-                items.Add(new CheckItem($"Chance: {ShortName(cause)}", $"{percent} %  {new string('█', (percent + 4) / 5)}"));
-            }
+            // Right under the failing card, so the chances are the first thing you read.
+            items.InsertRange(1, Chances(hints).Select(c => new CheckItem($"Chance: {ShortName(c.Cause)}", $"{c.Percent} %  {new string('█', (c.Percent + 4) / 5)}")));
             notes.Insert(0, "The chances are based on the evidence listed here. The more GPU tests you run, the more certain they become.");
         }
         foreach (var h in hints.OrderByDescending(h => h.Weight).Take(8))
