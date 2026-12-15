@@ -53,20 +53,42 @@ public sealed class SensorReader : ISensorFeed, IDisposable
     /// <summary>Updates every sensor and returns the readings.</summary>
     public IReadOnlyList<SensorReading> Read()
     {
-        lock (Gate)
+        // If another reading hangs inside a driver (it happens around graphics driver resets),
+        // give up after a few seconds instead of waiting forever: the black box must keep going.
+        if (!Monitor.TryEnter(Gate, TimeSpan.FromSeconds(4)))
+        {
+            if (Environment.TickCount64 - _lastBusyLog > 60_000)
+            {
+                _lastBusyLog = Environment.TickCount64;
+                CrashLog.Step("sensors: busy for more than 4 s (a reading is stuck in a driver); skipped");
+            }
+            return [];
+        }
+        try
         {
             var list = new List<SensorReading>();
             if (_disposed || _shared is null)
             {
                 return list;
             }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             foreach (var hw in _shared.Hardware)
             {
                 Collect(hw, hw.Name, list);
             }
+            if (clock.ElapsedMilliseconds > 3000)
+            {
+                CrashLog.Step($"sensors: a reading took {clock.ElapsedMilliseconds} ms");
+            }
             return list;
         }
+        finally
+        {
+            Monitor.Exit(Gate);
+        }
     }
+
+    private static long _lastBusyLog;
 
     private static void Collect(IHardware hw, string topName, List<SensorReading> list)
     {

@@ -43,6 +43,18 @@ public sealed class GpuTrace
         }
     }
 
+    /// <summary>The newest sample, or null.</summary>
+    public GpuSample? Last
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _count == 0 ? null : _ring[(_next - 1 + _ring.Length) % _ring.Length];
+            }
+        }
+    }
+
     public IReadOnlyList<GpuSample> Snapshot()
     {
         lock (_lock)

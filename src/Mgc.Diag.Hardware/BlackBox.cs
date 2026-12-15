@@ -89,9 +89,9 @@ public sealed class BlackBox : IDisposable
                 {
                     say?.Invoke("Power cap set again: " + capMessage);
                 }
-                var readings = _sensors.Read();
+                var readings = ReadWithTimeout();
                 _gpu?.UpdateSlow(readings);
-                _log.Add(Sample(readings, limits));
+                _log.Add(Sample(readings, limits).WithGpu(_gpu?.Trace.Last));
                 if (++tick % 10 == 0)
                 {
                     Flush();
@@ -127,6 +127,45 @@ public sealed class BlackBox : IDisposable
         {
         }
         CrashLog.Step("black box: stopped");
+    }
+
+    private Task<IReadOnlyList<SensorReading>>? _pending;
+    private DateTimeOffset _stuckSince;
+
+    /// <summary>
+    /// Reads the sensors on a worker and waits at most 0.8 s. A driver that hangs inside a sensor read
+    /// (seen on 15 Dec: the recording stopped at 18:33 while the app kept running) then only costs the
+    /// sensor columns; the NVIDIA numbers still come from the fast recorder and the file keeps growing.
+    /// </summary>
+    private IReadOnlyList<SensorReading> ReadWithTimeout()
+    {
+        _pending ??= Task.Run(_sensors.Read);
+        bool done;
+        try
+        {
+            done = _pending.Wait(TimeSpan.FromMilliseconds(800));
+        }
+        catch (AggregateException)
+        {
+            done = true;
+        }
+        if (!done)
+        {
+            if (_stuckSince == default)
+            {
+                _stuckSince = DateTimeOffset.Now;
+                CrashLog.Step("black box: sensor read is stuck, recording the NVIDIA numbers only until it comes back");
+            }
+            return [];
+        }
+        var task = _pending;
+        _pending = null;
+        if (_stuckSince != default)
+        {
+            CrashLog.Step($"black box: sensor read came back after {(DateTimeOffset.Now - _stuckSince).TotalSeconds:0} s");
+            _stuckSince = default;
+        }
+        return task.IsCompletedSuccessfully ? task.Result : [];
     }
 
     internal static BlackBoxSample Sample(IReadOnlyList<SensorReading> r, string? limits)
@@ -284,6 +323,114 @@ public sealed class BlackBox : IDisposable
         {
         }
     }
+
+    // ---- Background process ----
+    // The recording runs as its own small process (the window app with --blackbox, or the console app with
+    // "blackbox --run"), so a stuck sensor read or a problem in the window cannot stop it, and closing the
+    // window does not stop it either. The window starts it, stops it through a named event, and watches
+    // live.csv to show whether it is really recording.
+
+    public const string MutexName = @"Local\MGC-PC-Diagnostics-BlackBox";
+    public const string StopEventName = @"Local\MGC-PC-Diagnostics-BlackBox-Stop";
+    private static string PidPath => Path.Combine(Folder, "blackbox.pid");
+
+    /// <summary>True while a background black box process is running.</summary>
+    public static bool IsRunning()
+    {
+        if (Mutex.TryOpenExisting(MutexName, out var m))
+        {
+            m.Dispose();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The body of the background process: one at a time, stops on the stop event or when Windows signs out.</summary>
+    public static async Task RunBackgroundAsync(CancellationToken cancel)
+    {
+        using var single = new Mutex(true, MutexName, out var first);
+        if (!first)
+        {
+            CrashLog.Step("black box: already running in another process");
+            return;
+        }
+        using var stopEvent = new EventWaitHandle(false, EventResetMode.ManualReset, StopEventName);
+        stopEvent.Reset();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        var wait = ThreadPool.RegisterWaitForSingleObject(stopEvent, (_, _) => stop.Cancel(), null, Timeout.Infinite, executeOnlyOnce: true);
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(PidPath, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            using var box = new BlackBox();
+            await box.RunAsync(null, stop.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            wait.Unregister(null);
+        }
+    }
+
+    /// <summary>Starts the background recording if it is not running yet.</summary>
+    public static (bool Ok, string Message) StartBackground()
+    {
+        if (IsRunning())
+        {
+            return (true, "The black box is already recording in the background.");
+        }
+        try
+        {
+            var (exe, args) = Launcher();
+            using var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden });
+            CrashLog.Step($"black box: started background process {p?.Id}");
+            return (p is not null, p is null ? "The black box did not start." : "The black box is recording in the background. It keeps going when you close this window.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            CrashLog.Write("black box: start background", ex);
+            return (false, "The black box did not start: " + ex.Message);
+        }
+    }
+
+    /// <summary>Asks the background recording to stop (it saves the last readings first).</summary>
+    public static void StopBackground()
+    {
+        using var stopEvent = new EventWaitHandle(false, EventResetMode.ManualReset, StopEventName);
+        stopEvent.Set();
+        CrashLog.Step("black box: stop requested");
+    }
+
+    /// <summary>Ends a background process that stopped writing (it is hung), so it can be started again.</summary>
+    public static bool KillStuck()
+    {
+        try
+        {
+            if (!File.Exists(PidPath) || !int.TryParse(File.ReadAllText(PidPath).Trim(), out var pid))
+            {
+                return false;
+            }
+            using var p = Process.GetProcessById(pid);
+            if (!p.ProcessName.Contains("MGC PC Diagnostics", StringComparison.OrdinalIgnoreCase) && !p.ProcessName.Contains("mgc-diag", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            p.Kill();
+            p.WaitForExit(5000);
+            CrashLog.Step($"black box: ended stuck process {pid}");
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>When the last reading was written to live.csv, or null.</summary>
+    public static DateTime? LastWrite() => File.Exists(LivePath) ? File.GetLastWriteTime(LivePath) : null;
+
+    /// <summary>A one-line status for the window, from whether the process runs and how fresh live.csv is.</summary>
+    public static (bool Healthy, string Text) Status(bool running, DateTime? lastWrite, DateTime now) =>
+        BlackBoxLog.Status(running, lastWrite, now);
 
     // ---- Start with Windows ----
 

@@ -15,6 +15,9 @@ public sealed record UserSettings
     /// <summary>The graphics card power cap to apply when Windows starts, in watts.</summary>
     public int? PowerCapWatts { get; init; }
 
+    /// <summary>When the cap was saved (shown in the window, and proof in a support file).</summary>
+    public DateTimeOffset? PowerCapSavedAt { get; init; }
+
     private static string FilePath => Path.Combine(CrashLog.Folder, "settings.json");
 
     public static UserSettings Load()
@@ -29,15 +32,20 @@ public sealed record UserSettings
         }
     }
 
-    public void Save()
+    public bool Save()
     {
         try
         {
             Directory.CreateDirectory(CrashLog.Folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, FilePath, overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            CrashLog.Write("save settings.json", ex);
+            return false;
         }
     }
 }
@@ -83,20 +91,48 @@ public static class PowerCap
     }
 
     /// <summary>
+    /// What the Apply button and "mgc-diag powercap --watts" do: set the cap now AND save it, so it is set
+    /// again every 15 seconds and after restarts and driver resets. (Before 0.6.1 it was only saved with
+    /// "Keep after restart" ticked, so a cap could silently disappear.) A cap at the default clears it.
+    /// </summary>
+    public static (bool Ok, string Message) Apply(float watts)
+    {
+        var (ok, message) = Set(watts);
+        if (!ok)
+        {
+            return (false, message);
+        }
+        var now = Read();
+        if (now is not null && Math.Abs(now.Current - now.Default) < 1)
+        {
+            RemoveStartup();
+            return (true, message + " That is the default, so no cap is saved.");
+        }
+        var w = (int)Math.Round(now?.Current ?? watts);
+        var (saved, savedMessage) = InstallStartup(w);
+        return (saved, message + " " + savedMessage);
+    }
+
+    /// <summary>
     /// Keeps the cap after a restart: it is saved, and set again whenever the program starts with
     /// administrator rights (the window app, or the black box when it starts with Windows). No extra
     /// start-up task of its own.
     /// </summary>
     public static (bool Ok, string Message) InstallStartup(int watts)
     {
-        (UserSettings.Load() with { PowerCapWatts = watts }).Save();
-        return (true, $"The {watts} W cap is saved. After a restart it is set again when this program starts as administrator, or when the black box starts with Windows.");
+        var ok = (UserSettings.Load() with { PowerCapWatts = watts, PowerCapSavedAt = DateTimeOffset.Now }).Save()
+            && UserSettings.Load().PowerCapWatts == watts;
+        CrashLog.Step(ok ? $"power cap: saved {watts} W" : $"power cap: saving {watts} W FAILED");
+        return ok
+            ? (true, $"Saved: the {watts} W cap is set again every 15 seconds while this program or the black box runs, and after restarts and driver resets.")
+            : (false, "The cap is on now, but it could not be saved to settings.json, so it will be lost after a restart or driver reset.");
     }
 
     public static (bool Ok, string Message) RemoveStartup()
     {
-        (UserSettings.Load() with { PowerCapWatts = null }).Save();
-        return (true, "The cap is no longer kept after a restart.");
+        var ok = (UserSettings.Load() with { PowerCapWatts = null, PowerCapSavedAt = DateTimeOffset.Now }).Save();
+        CrashLog.Step("power cap: saved cap removed");
+        return (ok, "No cap is saved any more.");
     }
 
     public static bool StartupInstalled() => UserSettings.Load().PowerCapWatts is not null;

@@ -254,6 +254,41 @@ public class ExtraCheckTests
     }
 
     [Fact]
+    public void Black_box_fills_gaps_from_the_fast_gpu_recorder_and_records_the_power_limit()
+    {
+        var t = new DateTimeOffset(2026, 12, 15, 19, 56, 0, TimeSpan.FromHours(2));
+        // the sensor read was stuck: no sensor values at all
+        var empty = new BlackBoxSample(t, null, null, null, null, null, null, null, null, null, null, null);
+        var g = new GpuSample(t.AddMilliseconds(-300), 455, 460, 2700, 14000, 100, 78, 90, 88, 30000, 0, null, null, null, null);
+        var s = empty.WithGpu(g);
+        Assert.Equal(455f, s.GpuPower);
+        Assert.Equal(460f, s.GpuPowerLimit);
+        Assert.Equal(100f, s.GpuLoad);
+        Assert.Equal(90f, s.GpuHotspot);
+        // sensor values win when present; an old NVIDIA sample is ignored
+        var full = empty with { GpuPower = 300 };
+        Assert.Equal(300f, full.WithGpu(g).GpuPower);
+        Assert.Null(empty.WithGpu(g with { Time = t.AddMinutes(-1) }).GpuPower);
+
+        var csv = BlackBoxLog.ToCsv([s], "test");
+        Assert.Contains("gpu_power_limit_w,gpu_limits", csv, StringComparison.Ordinal);
+        Assert.Contains(",460,", csv, StringComparison.Ordinal);
+        Assert.Equal(t.DateTime, BlackBoxLog.LastTime(csv)!.Value.DateTime);
+    }
+
+    [Fact]
+    public void Black_box_status_says_when_recording_has_stopped()
+    {
+        var now = new DateTime(2026, 12, 16, 1, 15, 0);
+        Assert.True(BlackBoxLog.Status(true, now.AddSeconds(-8), now).Healthy);
+        var stuck = BlackBoxLog.Status(true, new DateTime(2026, 12, 15, 18, 33, 0), now);
+        Assert.False(stuck.Healthy);
+        Assert.Contains("NOT recording", stuck.Text, StringComparison.Ordinal);
+        Assert.Contains("18:33", stuck.Text, StringComparison.Ordinal);
+        Assert.False(BlackBoxLog.Status(false, null, now).Healthy);
+    }
+
+    [Fact]
     public void Memory_diagnostic_results_are_recognised()
     {
         var e = new DiagEvent("System", "Microsoft-Windows-MemoryDiagnostics-Results", 1202, EventLevel.Error, DateTimeOffset.Now, "PC", "", new Dictionary<string, string>(), []);

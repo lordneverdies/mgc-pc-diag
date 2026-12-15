@@ -290,20 +290,14 @@ static int PowerCapCommand(Options o)
     (bool Ok, string Message) result = (true, "");
     if (o.Action == "restore")
     {
+        PowerCap.RemoveStartup();
         result = PowerCap.Restore();
-        if (PowerCap.StartupInstalled())
-        {
-            PowerCap.RemoveStartup();
-        }
     }
     else if (o.CapWatts is { } w || o.CapPercent is not null)
     {
         var watts = o.CapWatts ?? state.Default * o.CapPercent!.Value / 100f;
-        result = PowerCap.Set(watts);
-        if (result.Ok && o.Startup)
-        {
-            result.Message += " " + PowerCap.InstallStartup((int)Math.Round(watts)).Message;
-        }
+        // always saved (since 0.6.1), so the window and the black box keep setting it again
+        result = PowerCap.Apply(watts);
     }
     if (result.Message.Length > 0)
     {
@@ -389,6 +383,10 @@ async Task<int> BlackBoxCommand(Options o)
                 }
             }
             Console.WriteLine(BlackBox.AutostartInstalled() ? "Starts with Windows: yes." : "Starts with Windows: no (mgc-diag blackbox --install).");
+            return 0;
+        case "run":
+            // started by the window or the logon task: no output, one at a time, stops on the stop event
+            await BlackBox.RunBackgroundAsync(cancel.Token);
             return 0;
         default:
             Console.WriteLine("Black box recording: keeps the last 10 minutes of temperatures, loads and power, and saves them when");
@@ -587,7 +585,7 @@ static void PrintHelp() => Console.WriteLine("""
       mgc-diag gpu-ab [--percent 75] [--minutes N]   stress at full power, then at a lower power
                                    limit if it failed; the limit is put back (administrator)
       mgc-diag powercap            show the NVIDIA power limit; --percent 80 or --watts 450 caps it,
-                                   --restore puts the default back, --startup keeps it after a restart
+                                   --restore puts the default back; a cap is saved and kept after restarts
                                    (set again when the app or the black box starts; administrator)
       mgc-diag psu --watts 1200 [--name "..."]   tell the GPU verdict your power supply size
       mgc-diag connector [--idle]  12V-2x6 pins and the power supply's 12V under one minute of load

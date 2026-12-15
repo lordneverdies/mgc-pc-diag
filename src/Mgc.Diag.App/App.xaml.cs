@@ -50,21 +50,15 @@ public partial class App : Application
     private async Task RunBlackBoxAsync()
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        using var single = new Mutex(true, @"Local\MGC-PC-Diagnostics-BlackBox", out var first);
-        if (!first)
-        {
-            Shutdown(0);
-            return;
-        }
         using var stop = new CancellationTokenSource();
         SessionEnding += (_, _) => stop.Cancel();
         try
         {
-            using var box = new BlackBox();
-            await box.RunAsync(null, stop.Token);
+            await BlackBox.RunBackgroundAsync(stop.Token);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex)
         {
+            CrashLog.Write("black box process", ex);
         }
         Shutdown(0);
     }

@@ -2,6 +2,11 @@
 
 The newest version is at the top. Download: [latest installer](https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/MGC-PC-Diagnostics-Setup.exe); older installers are in the `versions` folder of the [downloads branch](https://github.com/lordneverdies/mgc-pc-diag/tree/downloads/versions).
 
+## 0.6.1 (2026-12-16)
+- Black box keeps recording: it now runs as its own background process (it keeps going when the window closes), a stuck sensor read can no longer stop it (the NVIDIA numbers are still recorded), and the window shows "Recording, last readings saved X s ago" or a red "NOT recording" and starts it again by itself.
+- Black box files have a new column, gpu_power_limit_w: the card's power limit every second, so you can see whether the power cap was on at the moment of a crash.
+- Power cap: "Apply" now always saves the cap (no more "Keep after restart" box), so it is set again every 15 seconds and after restarts and driver resets. "Restore default" removes it. The console's powercap --watts saves it too.
+
 ## 0.6.0 (2026-12-15)
 - "In plain words" at the top of Crashes and errors and of every report: is the PC OK, which part fails, how bad it is, the most likely cause and the one thing to do now.
 - Fix tracking: BIOS, graphics driver and power cap changes are noticed by themselves (other fixes with "I did this"); the program then says whether the black screens stopped since, and recommends the next fix if not. "Fixes tried" history in the report.

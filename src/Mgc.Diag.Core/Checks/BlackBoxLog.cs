@@ -16,7 +16,31 @@ public sealed record BlackBoxSample(
     float? GpuClock,
     float? GpuMemUsedMb,
     float? RamUsedPercent,
-    string? GpuLimits);
+    string? GpuLimits,
+    float? GpuPowerLimit = null)
+{
+    /// <summary>
+    /// Fills what the sensor reader left empty from the fast NVIDIA recorder (when it is fresh), and always
+    /// takes the power limit from it, so the file shows whether the power cap was on.
+    /// </summary>
+    public BlackBoxSample WithGpu(GpuSample? g)
+    {
+        if (g is null || (Time - g.Time).Duration() > TimeSpan.FromSeconds(5))
+        {
+            return this;
+        }
+        return this with
+        {
+            GpuLoad = GpuLoad ?? g.Load,
+            GpuTemp = GpuTemp ?? g.TempC,
+            GpuHotspot = GpuHotspot ?? g.HotspotC,
+            GpuPower = GpuPower ?? g.PowerW,
+            GpuClock = GpuClock ?? g.ClockMhz,
+            GpuMemUsedMb = GpuMemUsedMb ?? g.MemUsedMb,
+            GpuPowerLimit = g.PowerLimitW ?? GpuPowerLimit,
+        };
+    }
+}
 
 /// <summary>
 /// The black box: keeps the last few minutes of readings in memory and can write them out as CSV,
@@ -70,7 +94,7 @@ public sealed class BlackBoxLog
         }
     }
 
-    public const string Header = "time,cpu_load_%,cpu_temp_c,cpu_power_w,gpu_load_%,gpu_temp_c,gpu_hotspot_c,gpu_power_w,gpu_clock_mhz,gpu_mem_used_mb,ram_used_%,gpu_limits";
+    public const string Header = "time,cpu_load_%,cpu_temp_c,cpu_power_w,gpu_load_%,gpu_temp_c,gpu_hotspot_c,gpu_power_w,gpu_clock_mhz,gpu_mem_used_mb,ram_used_%,gpu_power_limit_w,gpu_limits";
 
     public static string ToCsv(IEnumerable<BlackBoxSample> samples, string? title = null)
     {
@@ -87,10 +111,32 @@ public sealed class BlackBoxLog
               .Append(F(s.CpuLoad)).Append(',').Append(F(s.CpuTemp)).Append(',').Append(F(s.CpuPower)).Append(',')
               .Append(F(s.GpuLoad)).Append(',').Append(F(s.GpuTemp)).Append(',').Append(F(s.GpuHotspot)).Append(',')
               .Append(F(s.GpuPower)).Append(',').Append(F(s.GpuClock)).Append(',').Append(F(s.GpuMemUsedMb)).Append(',')
-              .Append(F(s.RamUsedPercent)).Append(',').Append((s.GpuLimits ?? "").Replace(',', ';'))
+              .Append(F(s.RamUsedPercent)).Append(',').Append(F(s.GpuPowerLimit)).Append(',').Append((s.GpuLimits ?? "").Replace(',', ';'))
               .AppendLine();
         }
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// The window's line about the black box. live.csv is written every 10 seconds, so a file older
+    /// than 60 seconds means the recording has stopped even if the process is still there.
+    /// </summary>
+    public static (bool Healthy, string Text) Status(bool running, DateTime? lastWrite, DateTime now)
+    {
+        var age = lastWrite is { } t ? now - t : (TimeSpan?)null;
+        if (running && age is { } a && a <= TimeSpan.FromSeconds(60))
+        {
+            return (true, $"Recording in the background. Last readings saved {Math.Max(0, (int)a.TotalSeconds)} s ago.");
+        }
+        if (running)
+        {
+            return (false, lastWrite is { } lw
+                ? $"NOT recording: the black box is running but has saved nothing since {lw:HH:mm:ss}."
+                : "Starting...");
+        }
+        return (false, lastWrite is { } last
+            ? $"Not recording. Last recording ended {last:dd MMM HH:mm}."
+            : "Not recording.");
     }
 
     /// <summary>The time of the last sample in a black box CSV, or null.</summary>

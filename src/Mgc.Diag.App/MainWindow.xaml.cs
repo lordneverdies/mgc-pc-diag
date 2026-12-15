@@ -38,7 +38,6 @@ public partial class MainWindow : Window
     private UpdateReport? _updates;
     private IReadOnlyList<TestResult> _tests = [];
     private readonly List<CheckSection> _extras = [];
-    private CancellationTokenSource? _blackBoxCancel;
 
     public MainWindow()
     {
@@ -53,7 +52,21 @@ public partial class MainWindow : Window
         {
             if (!_screenshotMode)
             {
-                BlackBoxAuto.IsChecked = await Task.Run(BlackBox.AutostartInstalled);
+                var auto = await Task.Run(BlackBox.AutostartInstalled);
+                BlackBoxAuto.IsChecked = auto;
+                if (auto)
+                {
+                    // It should already be running from the logon task; start it if it is not.
+                    _boxWanted = true;
+                    await StartBoxAsync();
+                }
+                else
+                {
+                    _boxWanted = await Task.Run(BlackBox.IsRunning);
+                    await BlackBoxTickAsync();
+                }
+                _boxTimer.Tick += async (_, _) => await BlackBoxTickAsync();
+                _boxTimer.Start();
                 await LoadPcAsync();
                 await LoadPowerAsync();
                 await CheckForUpdateAsync();
@@ -361,7 +374,6 @@ public partial class MainWindow : Window
                 GpuText.Text = "Saved power cap set again: " + applied;
             }
             _limits = await Task.Run(PowerCap.Read);
-            CapStartup.IsChecked = await Task.Run(PowerCap.StartupInstalled);
             if (_limits is not null)
             {
                 _capTimer.Tick += async (_, _) => await CapTickAsync();
@@ -408,39 +420,22 @@ public partial class MainWindow : Window
     private async void OnCapApply(object sender, RoutedEventArgs e)
     {
         var watts = CapWatts();
-        var (ok, message) = await Task.Run(() => PowerCap.Set(watts));
-        if (ok && CapStartup.IsChecked == true)
-        {
-            message += " " + (await Task.Run(() => PowerCap.InstallStartup((int)Math.Round(watts)))).Message;
-        }
+        // Apply always saves the cap, so the 15-second re-apply and the black box keep it on.
+        var (_, message) = await Task.Run(() => PowerCap.Apply(watts));
         _limits = await Task.Run(PowerCap.Read);
         ShowLimits();
-        CapText.Text = message + (ok && CapStartup.IsChecked != true ? " It lasts until the next restart or driver reset; tick \"Keep after restart\" to keep it." : "");
+        CapText.Text = message;
         await CapTickAsync();
     }
 
     private async void OnCapRestore(object sender, RoutedEventArgs e)
     {
-        var (_, message) = await Task.Run(PowerCap.Restore);
-        // Forget the saved cap too, or it would be set again in a few seconds.
+        // Forget the saved cap first, or it would be set again in a few seconds.
         await Task.Run(PowerCap.RemoveStartup);
-        CapStartup.IsChecked = false;
+        var (_, message) = await Task.Run(PowerCap.Restore);
         _limits = await Task.Run(PowerCap.Read);
         ShowLimits();
-        CapText.Text = message;
-        await CapTickAsync();
-    }
-
-    private async void OnCapStartup(object sender, RoutedEventArgs e)
-    {
-        var on = CapStartup.IsChecked == true;
-        var watts = (int)Math.Round(CapWatts());
-        var (ok, message) = await Task.Run(() => on ? PowerCap.InstallStartup(watts) : PowerCap.RemoveStartup());
-        CapText.Text = message;
-        if (!ok)
-        {
-            CapStartup.IsChecked = !on;
-        }
+        CapText.Text = message + " The cap is no longer saved.";
         await CapTickAsync();
     }
 
@@ -490,31 +485,64 @@ public partial class MainWindow : Window
         }
     }
 
+    // The black box records in its own background process (see BlackBox.StartBackground), so it keeps
+    // going if a sensor read hangs or this window closes. This window only starts it, stops it, and
+    // checks every 5 seconds that live.csv is still being written; if not, it starts it again.
+    private readonly DispatcherTimer _boxTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private bool _boxWanted;
+    private DateTime _boxStarted;
+
     private async void OnBlackBox(object sender, RoutedEventArgs e)
     {
-        if (_blackBoxCancel is not null)
+        if (await Task.Run(BlackBox.IsRunning))
         {
-            await _blackBoxCancel.CancelAsync();
+            _boxWanted = false;
+            await Task.Run(BlackBox.StopBackground);
+            await Task.Delay(1500);
+            await BlackBoxTickAsync();
             return;
         }
-        _blackBoxCancel = new CancellationTokenSource();
-        BlackBoxButton.Content = "Stop recording";
+        _boxWanted = true;
+        await StartBoxAsync();
+    }
+
+    private async Task StartBoxAsync()
+    {
+        _boxStarted = DateTime.Now;
+        var (_, message) = await Task.Run(BlackBox.StartBackground);
+        BlackBoxText.Text = message;
+        await Task.Delay(1500);
+        await BlackBoxTickAsync();
+    }
+
+    private async Task BlackBoxTickAsync()
+    {
         try
         {
-            using var box = new BlackBox();
-            await box.RunAsync(m => Dispatcher.BeginInvoke(() => BlackBoxText.Text = m), _blackBoxCancel.Token);
+            var (running, last) = await Task.Run(() => (BlackBox.IsRunning(), BlackBox.LastWrite()));
+            var (healthy, text) = BlackBox.Status(running, last, DateTime.Now);
+            BlackBoxButton.Content = running ? "Stop recording" : "Start recording";
+            BlackBoxText.Text = text;
+            BlackBoxText.Foreground = healthy || !_boxWanted ? new SolidColorBrush(Color.FromRgb(0x5D, 0x64, 0x73)) : Brushes.Firebrick;
+            if (!_boxWanted || DateTime.Now - _boxStarted < TimeSpan.FromSeconds(30))
+            {
+                return;
+            }
+            if (!running)
+            {
+                CrashLog.Step("black box: not running, starting it again");
+                await StartBoxAsync();
+            }
+            else if (last is { } t && DateTime.Now - t > TimeSpan.FromSeconds(90))
+            {
+                CrashLog.Step($"black box: no readings since {t:HH:mm:ss}, restarting it");
+                await Task.Run(BlackBox.KillStuck);
+                await StartBoxAsync();
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            CrashLog.Write("black box", ex);
-            BlackBoxText.Text = "Error: " + ex.Message;
-        }
-        finally
-        {
-            _blackBoxCancel.Dispose();
-            _blackBoxCancel = null;
-            BlackBoxButton.Content = "Start recording";
-            BlackBoxText.Text = "Stopped. Recordings: " + BlackBox.Folder;
+            CrashLog.Write("black box status", ex);
         }
     }
 
@@ -526,6 +554,11 @@ public partial class MainWindow : Window
         if (!ok)
         {
             BlackBoxAuto.IsChecked = !on;
+        }
+        else if (on)
+        {
+            _boxWanted = true;
+            await StartBoxAsync();
         }
     }
 
@@ -827,7 +860,7 @@ public partial class MainWindow : Window
         _testCancel?.Cancel();
         _gpuCancel?.Cancel();
         _capTimer.Stop();
-        _blackBoxCancel?.Cancel();
+        _boxTimer.Stop();
         StopSensors();
         _sensors?.Dispose();
     }
