@@ -277,6 +277,10 @@ public partial class MainWindow : Window
         PsuWatts.Text = settings.PsuWatts?.ToString(CultureInfo.InvariantCulture) ?? "";
         try
         {
+            if (await Task.Run(PowerCap.ApplySaved) is { } applied)
+            {
+                GpuText.Text = "Saved power cap set again: " + applied;
+            }
             _limits = await Task.Run(PowerCap.Read);
             CapStartup.IsChecked = await Task.Run(PowerCap.StartupInstalled);
         }

@@ -280,8 +280,8 @@
                                 <TextBlock x:Name="CapValue" Width="120" VerticalAlignment="Center" Text="80 %"/>
                                 <Button Content="Apply" Click="OnCapApply" ToolTip="Sets the graphics card's power limit (needs administrator)"/>
                                 <Button Content="Restore default" Click="OnCapRestore"/>
-                                <CheckBox x:Name="CapStartup" Content="Set again at Windows start" VerticalAlignment="Center" Click="OnCapStartup"
-                                          ToolTip="The NVIDIA driver forgets the cap at every restart; this sets it again when you sign in"/>
+                                <CheckBox x:Name="CapStartup" Content="Keep after restart" VerticalAlignment="Center" Click="OnCapStartup"
+                                          ToolTip="The NVIDIA driver forgets the cap at every restart. This saves it and sets it again when the app starts as administrator, or when the black box starts with Windows (More checks tab)."/>
                             </DockPanel>
                             <TextBlock x:Name="CapText" Margin="110,4,0,0" Foreground="#5D6473" TextWrapping="Wrap"
                                        Text="Less power means fewer sudden power spikes and less heat. If the black screens stop with a cap, the cause is power."/>

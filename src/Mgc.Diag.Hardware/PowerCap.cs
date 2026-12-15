@@ -48,8 +48,6 @@ public sealed record PowerLimitState(string Card, float Current, float Default, 
 [SupportedOSPlatform("windows")]
 public static class PowerCap
 {
-    public const string TaskName = "MGC PC Diagnostics Power Cap";
-
     /// <summary>The card's power limits, or null without an NVIDIA card.</summary>
     public static PowerLimitState? Read()
     {
@@ -84,30 +82,39 @@ public static class PowerCap
         return state is null ? (false, "No NVIDIA graphics card found.") : Set(state.Default);
     }
 
-    /// <summary>Re-applies the cap at every Windows sign-in (the driver forgets it at restart).</summary>
+    /// <summary>
+    /// Keeps the cap after a restart: it is saved, and set again whenever the program starts with
+    /// administrator rights (the window app, or the black box when it starts with Windows). No extra
+    /// start-up task of its own.
+    /// </summary>
     public static (bool Ok, string Message) InstallStartup(int watts)
     {
-        if (!SmartReader.IsAdmin())
-        {
-            return (false, "Needs administrator rights: click \"Restart as administrator\".");
-        }
-        var w = watts.ToString(CultureInfo.InvariantCulture);
-        var (exe, args) = BlackBox.Launcher("--powercap " + w, "powercap --watts " + w);
-        var tr = $"\"\\\"{exe}\\\" {args}\"";
-        var (ok, output) = BlackBox.Schtasks($"/Create /TN \"{TaskName}\" /TR {tr} /SC ONLOGON /RL HIGHEST /F");
-        if (ok)
-        {
-            (UserSettings.Load() with { PowerCapWatts = watts }).Save();
-        }
-        return ok ? (true, $"The {watts} W power cap will be set again every time you sign in to Windows.") : (false, "Windows did not create the start-up task: " + output.Trim());
+        (UserSettings.Load() with { PowerCapWatts = watts }).Save();
+        return (true, $"The {watts} W cap is saved. After a restart it is set again when this program starts as administrator, or when the black box starts with Windows.");
     }
 
     public static (bool Ok, string Message) RemoveStartup()
     {
-        var (ok, output) = BlackBox.Schtasks($"/Delete /TN \"{TaskName}\" /F");
         (UserSettings.Load() with { PowerCapWatts = null }).Save();
-        return ok || !StartupInstalled() ? (true, "The power cap will no longer be set at Windows start (it ends at the next restart).") : (false, output.Trim());
+        return (true, "The cap is no longer kept after a restart.");
     }
 
-    public static bool StartupInstalled() => BlackBox.Schtasks($"/Query /TN \"{TaskName}\"").Ok;
+    public static bool StartupInstalled() => UserSettings.Load().PowerCapWatts is not null;
+
+    /// <summary>Sets the saved cap again, when there is one and the program has administrator rights.</summary>
+    public static string? ApplySaved()
+    {
+        if (UserSettings.Load().PowerCapWatts is not { } w || !SmartReader.IsAdmin())
+        {
+            return null;
+        }
+        var state = Read();
+        if (state is null || Math.Abs(state.Current - w) < 1)
+        {
+            return null;
+        }
+        var (_, message) = Set(w);
+        CrashLog.Step("saved power cap: " + message);
+        return message;
+    }
 }

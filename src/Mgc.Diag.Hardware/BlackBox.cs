@@ -42,6 +42,14 @@ public sealed class BlackBox : IDisposable
         say?.Invoke(RescuePrevious());
         try
         {
+            PowerCap.ApplySaved();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("black box: saved power cap", ex);
+        }
+        try
+        {
             _reader = new SensorReader();
             _sensors = _reader;
         }

@@ -312,7 +312,7 @@ static int PowerCapCommand(Options o)
     var now = PowerCap.Read() ?? state;
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
         $"{now.Card}: power limit {now.Current:0} W ({now.Current / now.Default * 100:0} %), default {now.Default:0} W, allowed {now.Min:0}-{now.Max:0} W."));
-    Console.WriteLine(PowerCap.StartupInstalled() ? "It is set again at every Windows sign-in." : "It returns to the default at the next restart.");
+    Console.WriteLine(PowerCap.StartupInstalled() ? "It is saved and set again when this program (or the black box) starts as administrator." : "It returns to the default at the next restart.");
     return result.Ok ? 0 : 1;
 }
 
@@ -587,8 +587,8 @@ static void PrintHelp() => Console.WriteLine("""
       mgc-diag gpu-ab [--percent 75] [--minutes N]   stress at full power, then at a lower power
                                    limit if it failed; the limit is put back (administrator)
       mgc-diag powercap            show the NVIDIA power limit; --percent 80 or --watts 450 caps it,
-                                   --restore puts the default back, --startup sets it again at every
-                                   sign-in (administrator)
+                                   --restore puts the default back, --startup keeps it after a restart
+                                   (set again when the app or the black box starts; administrator)
       mgc-diag psu --watts 1200 [--name "..."]   tell the GPU verdict your power supply size
       mgc-diag connector [--idle]  12V-2x6 pins and the power supply's 12V under one minute of load
 
