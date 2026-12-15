@@ -1,0 +1,5 @@
+{
+  "changes": "Black box keeps recording: it now runs as its own background process (it keeps going when the window closes), a stuck sensor read can no longer stop it (the NVIDIA numbers are still recorded), and the window shows \"Recording, last readings saved X s ago\" or a red \"NOT recording\" and starts it again by itself. Black box files have a new column, gpu_power_limit_w: the card's power limit every second, so you can see whether the power cap was on at the moment of a crash. Power cap: \"Apply\" now always saves the cap (no more \"Keep after restart\" box), so it is set again every 15 seconds and after restarts and driver resets. \"Restore default\" removes it. The console's powercap --watts saves it too.",
+  "installer": "https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/versions/MGC-PC-Diagnostics-Setup-0.6.1.exe",
+  "version": "0.6.1"
+}
