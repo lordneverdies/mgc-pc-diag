@@ -185,7 +185,7 @@ public static class HtmlReport
         if (r.Sensors.Count > 0)
         {
             sb.Append("<h2>Sensors at the time of the report</h2><div class=\"card\"><table class=\"small\">");
-            foreach (var s in r.Sensors.Where(s => s.Value is not null && !(s.Kind == "Temperature" && s.Value <= 0) && s.Kind is "Temperature" or "Load" or "Clock" or "Power" or "Fan")
+            foreach (var s in r.Sensors.Where(s => s.Value is not null && !(s.Kind == "Temperature" && s.Value <= 0) && !s.IsLimit && s.Kind is "Temperature" or "Load" or "Clock" or "Power" or "Fan")
                          .OrderBy(s => s.HardwareKind).ThenBy(s => s.Kind))
             {
                 sb.Append(CultureInfo.InvariantCulture, $"<tr><td>{H(s.Hardware)}</td><td>{H(s.Kind)}</td><td>{H(s.Name)}</td><td>{s.Value:0.#} {H(s.Unit)}</td></tr>");

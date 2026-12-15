@@ -230,3 +230,27 @@ public class GpuPsuTests
         Assert.Equal(1000, GpuVerdict.RecommendedPsuWatts("NVIDIA GeForce RTX 5090"));
     }
 }
+
+public class SensorLimitTests
+{
+    [Fact]
+    public void Disk_warning_and_critical_temperatures_are_limits_not_readings()
+    {
+        Mgc.Diag.Pc.SensorReading[] r =
+        [
+            new("KINGSTON SNV3S4000G", "Storage", "Temperature", "Composite Temperature", 38, 37, 38),
+            new("KINGSTON SNV3S4000G", "Storage", "Temperature", "Temperature #1", 56, 52, 56),
+            new("KINGSTON SNV3S4000G", "Storage", "Temperature", "Warning Temperature", 74, 74, 74),
+            new("KINGSTON SNV3S4000G", "Storage", "Temperature", "Critical Temperature", 79, 79, 79),
+            new("AMD Ryzen 7 9800X3D", "Cpu", "Temperature", "Core Max", 70, 40, 70),
+        ];
+        Assert.True(r[2].IsLimit);
+        Assert.True(r[3].IsLimit);
+        Assert.False(r[1].IsLimit);
+        Assert.False(r[4].IsLimit);
+        Assert.Empty(Mgc.Diag.Reports.HardwareWriter.Warnings(r));
+        var hot = r.Append(new("KINGSTON SNV3S4000G", "Storage", "Temperature", "Temperature #2", 75, 60, 75)).ToList();
+        var w = Assert.Single(Mgc.Diag.Reports.HardwareWriter.Warnings(hot));
+        Assert.Contains("75 °C", w);
+    }
+}

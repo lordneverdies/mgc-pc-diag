@@ -47,7 +47,7 @@ public sealed record SafetyLimits(float CpuMaxC = 98, float GpuMaxC = 90, float 
     /// <summary>A reason to stop, or null.</summary>
     public string? Check(IReadOnlyList<SensorReading> readings)
     {
-        foreach (var r in readings.Where(r => r.Kind == "Temperature" && r.Value is > 0))
+        foreach (var r in readings.Where(r => r.Kind == "Temperature" && r.Value is > 0 && !r.IsLimit))
         {
             var hot = r.HardwareKind switch
             {
@@ -118,7 +118,7 @@ public sealed class SensorWatch : IDisposable
         }
         lock (_peaks)
         {
-            foreach (var r in readings.Where(r => r.HardwareKind == _hardwareKind && r.Value is > 0 && r.Kind is "Temperature" or "Power" or "Clock" or "Load"))
+            foreach (var r in readings.Where(r => r.HardwareKind == _hardwareKind && r.Value is > 0 && !r.IsLimit && r.Kind is "Temperature" or "Power" or "Clock" or "Load"))
             {
                 var key = (r.Hardware, r.Name, r.Kind);
                 if (!_peaks.TryGetValue(key, out var p) || r.Value > p.Max)

@@ -108,7 +108,7 @@ public sealed class BlackBox : IDisposable
     {
         float? Pick(string hw, string kind, params string[] names)
         {
-            var list = r.Where(s => s.HardwareKind == hw && s.Kind == kind && s.Value is not null && !(kind == "Temperature" && s.Value <= 0)).ToList();
+            var list = r.Where(s => s.HardwareKind == hw && s.Kind == kind && s.Value is not null && !s.IsLimit && !(kind == "Temperature" && s.Value <= 0)).ToList();
             foreach (var n in names)
             {
                 if (list.FirstOrDefault(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) is { } hit)

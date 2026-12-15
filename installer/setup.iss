@@ -1,6 +1,6 @@
 ; Inno Setup script for MGC PC Diagnostics. Built by CI: iscc /DAppVersion=x.y.z /DSourceDir=..\publish setup.iss
 #ifndef AppVersion
-  #define AppVersion "0.5.3"
+  #define AppVersion "0.5.4"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\publish"

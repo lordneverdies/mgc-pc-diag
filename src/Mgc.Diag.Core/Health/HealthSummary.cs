@@ -71,7 +71,7 @@ public sealed record HealthSummary(
         var newest = nvidia is { IsNvidia: true } ? r.Updates?.Nvidia?.Version : null;
         bool? outdated = newest is not null && nvidia is not null ? NvidiaFeed.CompareVersions(nvidia.FriendlyDriverVersion, newest) < 0 : null;
 
-        float? Max(string kind) => r.Sensors.Where(s => s.HardwareKind == kind && s.Kind == "Temperature" && s.Value > 0)
+        float? Max(string kind) => r.Sensors.Where(s => s.HardwareKind == kind && s.Kind == "Temperature" && s.Value > 0 && !s.IsLimit)
             .Select(s => s.Max ?? s.Value).Max();
 
         var crashes7 = incidents.Count(i => i.Time >= since7);

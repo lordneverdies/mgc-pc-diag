@@ -550,7 +550,7 @@ public partial class MainWindow : Window
             var row = _sensorRows.FirstOrDefault(x => x.Key == key);
             if (row is null)
             {
-                row = new SensorRow(key, $"{Label(r.HardwareKind)}: {r.Hardware}", r.Kind == "SmallData" ? "Memory" : r.Kind, r.Name, r.Unit);
+                row = new SensorRow(key, $"{Label(r.HardwareKind)}: {r.Hardware}", r.IsLimit ? "Limit" : r.Kind == "SmallData" ? "Memory" : r.Kind, r.Name, r.Unit);
                 _sensorRows.Add(row);
             }
             row.Update(r.Value!.Value);

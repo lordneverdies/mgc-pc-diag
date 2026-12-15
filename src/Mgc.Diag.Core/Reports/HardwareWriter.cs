@@ -23,7 +23,7 @@ public static class HardwareWriter
                      .OrderBy(g => Rank(HardwareOrder, g.Key.HardwareKind)).ThenBy(g => g.Key.Hardware))
         {
             sb.AppendLine($"{Label(hw.Key.HardwareKind)}: {hw.Key.Hardware}");
-            foreach (var r in hw.Where(r => r.Value is not null && !(r.Kind == "Temperature" && r.Value <= 0)).OrderBy(r => Rank(KindOrder, r.Kind)).ThenBy(r => r.Name))
+            foreach (var r in hw.Where(r => r.Value is not null && !(r.Kind == "Temperature" && r.Value <= 0) && !r.IsLimit).OrderBy(r => Rank(KindOrder, r.Kind)).ThenBy(r => r.Name))
             {
                 var line = $"   {Kind(r.Kind),-12} {r.Name,-30} {Num(r.Value, r.Kind),9} {r.Unit,-4}";
                 if (showMinMax && r.Min is not null && r.Max is not null)
@@ -54,20 +54,22 @@ public static class HardwareWriter
     public static List<string> Warnings(IReadOnlyList<SensorReading> readings)
     {
         var notes = new List<string>();
-        foreach (var r in readings.Where(r => r.Kind == "Temperature"))
+        foreach (var r in readings.Where(r => r.Kind == "Temperature" && !r.IsLimit))
         {
             var t = r.Max ?? r.Value;
             if (t is null)
             {
                 continue;
             }
+            // A disk reports its own warning temperature; use it when it has one.
+            var diskLimit = readings.FirstOrDefault(l => l.Hardware == r.Hardware && l.IsLimit && l.Name.Contains("Warning", StringComparison.OrdinalIgnoreCase) && l.Value is > 40 and < 120)?.Value;
             var (warn, what) = r.HardwareKind switch
             {
                 "Gpu" when r.Name.Contains("Hot Spot", StringComparison.OrdinalIgnoreCase) || r.Name.Contains("Junction", StringComparison.OrdinalIgnoreCase) => (100f, "GPU hotspot"),
                 "Gpu" when r.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase) => (100f, "GPU memory"),
                 "Gpu" => (87f, "GPU"),
                 "Cpu" => (95f, "CPU"),
-                "Storage" => (65f, "Disk"),
+                "Storage" => (diskLimit ?? 70f, "Disk"),
                 _ => (float.MaxValue, ""),
             };
             if (t >= warn)

@@ -65,6 +65,13 @@ public sealed record PcInfo(
 /// <summary>One sensor value from the live hardware view.</summary>
 public sealed record SensorReading(string Hardware, string HardwareKind, string Kind, string Name, float? Value, float? Min, float? Max)
 {
+    /// <summary>
+    /// A limit the device reports, not a measurement: for example an NVMe drive's "Warning
+    /// Temperature" (74 °C) and "Critical Temperature" (79 °C). Never compare these as readings.
+    /// </summary>
+    public bool IsLimit => Kind == "Temperature" && System.Text.RegularExpressions.Regex.IsMatch(Name,
+        @"\b(Warning|Critical|Limit|Threshold|Shutdown|Slowdown|TjMax|Tj Max|Max Operating)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     public string Unit => Kind switch
     {
         "Temperature" => "°C",
