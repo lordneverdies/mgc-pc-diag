@@ -19,30 +19,48 @@ public sealed class SensorReader : ISensorFeed, IDisposable
         SensorType.Data, SensorType.SmallData, SensorType.Level, SensorType.Voltage, SensorType.Current,
     ];
 
-    private readonly Computer _computer;
+    // One LibreHardwareMonitor instance for the whole program. Two open at the same time (for
+    // example the live sensors view and a GPU test) talk to the same drivers from two threads,
+    // which can crash the program, so every SensorReader shares this one, one reader at a time.
+    private static readonly object Gate = new();
+    private static Computer? _shared;
+    private static int _users;
+    private bool _disposed;
 
     public SensorReader()
     {
-        _computer = new Computer
+        lock (Gate)
         {
-            IsCpuEnabled = true,
-            IsGpuEnabled = true,
-            IsMemoryEnabled = true,
-            IsMotherboardEnabled = true,
-            IsStorageEnabled = true,
-            IsBatteryEnabled = true,
-            IsControllerEnabled = true,
-        };
-        _computer.Open();
+            if (_shared is null)
+            {
+                var c = new Computer
+                {
+                    IsCpuEnabled = true,
+                    IsGpuEnabled = true,
+                    IsMemoryEnabled = true,
+                    IsMotherboardEnabled = true,
+                    IsStorageEnabled = true,
+                    IsBatteryEnabled = true,
+                    IsControllerEnabled = true,
+                };
+                c.Open();
+                _shared = c;
+            }
+            _users++;
+        }
     }
 
     /// <summary>Updates every sensor and returns the readings.</summary>
     public IReadOnlyList<SensorReading> Read()
     {
-        lock (_computer)
+        lock (Gate)
         {
             var list = new List<SensorReading>();
-            foreach (var hw in _computer.Hardware)
+            if (_disposed || _shared is null)
+            {
+                return list;
+            }
+            foreach (var hw in _shared.Hardware)
             {
                 Collect(hw, hw.Name, list);
             }
@@ -56,9 +74,12 @@ public sealed class SensorReader : ISensorFeed, IDisposable
         {
             hw.Update();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or IOException)
+        catch (Exception ex)
         {
-            return; // one device that cannot be read must not stop the rest
+            // One device that cannot be read (for example a graphics card in the middle of a driver
+            // reset) must not stop the rest, or close the program.
+            CrashLog.Step($"sensor update failed for {hw.Name}: {ex.GetType().Name}: {ex.Message}");
+            return;
         }
         foreach (var sub in hw.SubHardware)
         {
@@ -76,5 +97,20 @@ public sealed class SensorReader : ISensorFeed, IDisposable
         }
     }
 
-    public void Dispose() => _computer.Close();
+    public void Dispose()
+    {
+        lock (Gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            if (--_users == 0 && _shared is not null)
+            {
+                _shared.Close();
+                _shared = null;
+            }
+        }
+    }
 }

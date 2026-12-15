@@ -186,6 +186,7 @@ public sealed class Cuda : IDisposable
         problem = "";
         try
         {
+            CrashLog.Step("CUDA: start");
             var r = cuInit(0);
             if (r != 0)
             {
@@ -219,9 +220,11 @@ public sealed class Cuda : IDisposable
                 problem = "The card is too old for this test (needs RTX 30 or newer).";
                 return null;
             }
+            CrashLog.Step($"CUDA: card {chosenName}, compute {major}.x, {sms} multiprocessors; creating context");
             Check(cuCtxCreate_v2(out var ctx, 0, chosen), "create context");
             var image = Encoding.ASCII.GetBytes(Ptx + "\0");
             var lr = cuModuleLoadData(out var module, image);
+            CrashLog.Step($"CUDA: test program loaded, result {lr}");
             if (lr != 0)
             {
                 cuCtxDestroy_v2(ctx);

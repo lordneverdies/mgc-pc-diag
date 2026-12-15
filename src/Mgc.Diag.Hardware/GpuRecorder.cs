@@ -43,8 +43,12 @@ public sealed class GpuRecorder : IDisposable
                 Trace.Add(new GpuSample(DateTimeOffset.Now, _nvml.PowerW, _nvml.PowerLimitW, _nvml.ClockMhz, _nvml.MemClockMhz, _nvml.Load,
                     _nvml.TempC, _hot, _mem, _nvml.MemUsedMb, _nvml.Reasons, _pinV, _pinAmax, _pinAmin, _rail));
             }
-            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.SEHException)
+            catch (Exception ex)
             {
+                if (tick % 50 == 0)
+                {
+                    CrashLog.Step($"GPU recorder: reading failed: {ex.GetType().Name}: {ex.Message}");
+                }
                 // the driver is resetting; keep trying
             }
             tick++;
@@ -79,7 +83,15 @@ public sealed class GpuRecorder : IDisposable
     public void Dispose()
     {
         _stop = true;
-        _thread.Join(1000);
-        _nvml.Dispose();
+        // During a driver reset an NVML call can hang for seconds. Never shut NVML down while the
+        // recorder thread may still be inside a call: that crashes the program.
+        if (_thread.Join(10_000))
+        {
+            _nvml.Dispose();
+        }
+        else
+        {
+            CrashLog.Step("GPU recorder: thread did not stop; NVML left open");
+        }
     }
 }

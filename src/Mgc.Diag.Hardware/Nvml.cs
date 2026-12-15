@@ -43,6 +43,7 @@ public sealed class Nvml : IDisposable
         {
             try
             {
+                CrashLog.Step("NVML: start");
                 if (nvmlInit_v2() != 0)
                 {
                     return null;

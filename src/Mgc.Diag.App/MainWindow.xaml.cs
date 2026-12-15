@@ -400,13 +400,37 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RefreshSensors()
+    private bool _reading;
+
+    // Sensors are read off the window's thread: during a GPU test or a driver reset a reading can
+    // take a while, and the window must not freeze or close because of it.
+    private async void RefreshSensors()
     {
+        var sensors = _sensors;
+        if (sensors is null || _reading)
+        {
+            return;
+        }
+        _reading = true;
+        IReadOnlyList<SensorReading> readings;
+        try
+        {
+            readings = await Task.Run(sensors.Read);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("live sensors", ex);
+            SensorNote.Text = "A sensor could not be read: " + ex.Message;
+            return;
+        }
+        finally
+        {
+            _reading = false;
+        }
         if (_sensors is null)
         {
             return;
         }
-        var readings = _sensors.Read();
         ApplyReadings(readings);
         if (_sensorLog is not null)
         {
@@ -494,6 +518,11 @@ public partial class MainWindow : Window
             _tests = results;
             TestStatus.Text = "Done.";
             ReportButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("component tests", ex);
+            TestStatus.Text = "The test stopped with an error: " + ex.Message;
         }
         finally
         {
@@ -588,15 +617,17 @@ public partial class MainWindow : Window
     private async Task Busy(string message, Func<Task> work)
     {
         StatusText.Text = message;
+        CrashLog.Step("window: " + message);
         BusyBar.Visibility = Visibility.Visible;
         try
         {
             await work();
             StatusText.Text = "Ready.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            StatusText.Text = "Error: " + ex.Message;
+            CrashLog.Write(message, ex);
+            StatusText.Text = "Error: " + ex.Message + " (saved to " + CrashLog.CrashFile + ")";
         }
         finally
         {

@@ -46,8 +46,9 @@ public static class TestSuite
                 _ => new TestResult(component, TestStatus.Skipped, "Unknown test.", [], TimeSpan.Zero, []),
             };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or DllNotFoundException or OutOfMemoryException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            CrashLog.Write($"{component} test", ex);
             return new TestResult(component.ToUpperInvariant(), TestStatus.Skipped, $"The test could not run: {ex.Message}", [], TimeSpan.Zero, []);
         }
     }

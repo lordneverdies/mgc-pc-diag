@@ -35,6 +35,9 @@ if (doubleClick && args.Length == 0)
     }
 }
 
+AppDomain.CurrentDomain.UnhandledException += (_, a) =>
+    Console.Error.WriteLine("Crashed. Details saved to " + CrashLog.Write("console " + string.Join(' ', args), a.ExceptionObject as Exception));
+CrashLog.Step("console: " + string.Join(' ', args));
 using var cancel = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {

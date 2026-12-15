@@ -28,6 +28,7 @@ public static class VramTest
                 [new CheckItem("Result", "not run: needs an NVIDIA card (CUDA)", CheckState.Info)], [problem]), []);
         }
 
+        CrashLog.Step("VRAM test: start");
         var fill = cuda.Function("vram_fill");
         var check = cuda.Function("vram_check");
         var chunks = new List<ulong>();

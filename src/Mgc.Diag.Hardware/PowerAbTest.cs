@@ -56,6 +56,7 @@ public static class PowerAbTest
         StressOutcome? reduced = null;
         try
         {
+            CrashLog.Step($"A/B test: power limit {original:0} W -> {target:0} W");
             var set = nvml.SetPowerLimit(target);
             if (set != 0)
             {
@@ -72,6 +73,7 @@ public static class PowerAbTest
         finally
         {
             var back = nvml.SetPowerLimit(original);
+            CrashLog.Step($"A/B test: power limit back to {original:0} W, result {back}");
             notes.Add(back == 0
                 ? $"The power limit was put back to {original:0} W."
                 : $"Could not put the power limit back (error {back}); it returns to {original:0} W at the next restart.");

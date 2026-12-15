@@ -33,10 +33,12 @@ public static class GpuStress
 
     private static StressOutcome Run(TimeSpan duration, IProgress<string>? progress, CancellationToken cancel, string label)
     {
+        CrashLog.Step($"{label}: start, {duration}");
         using var recorder = GpuRecorder.Start();
         using var cuda = Cuda.Open(recorder?.CardName, out var problem);
         if (cuda is null)
         {
+            CrashLog.Step($"{label}: no CUDA ({problem}), using Direct3D");
             return Fallback(duration, progress, cancel, label, problem);
         }
 
@@ -99,6 +101,7 @@ public static class GpuStress
                 }
             }
 
+            CrashLog.Step($"{label}: calibrated to {iters} iterations per batch, {blocks} blocks; {failure ?? "ok"}");
             var lastSlow = TimeSpan.Zero;
             while (failure is null && clock.Elapsed < duration && !cancel.IsCancellationRequested)
             {
@@ -140,6 +143,10 @@ public static class GpuStress
                 if (clock.Elapsed - lastSlow > TimeSpan.FromSeconds(1))
                 {
                     lastSlow = clock.Elapsed;
+                    if ((int)clock.Elapsed.TotalSeconds % 15 == 0)
+                    {
+                        CrashLog.Step($"{label}: running {clock.Elapsed:mm\\:ss}, {launches} batches, {wrongRounds} wrong");
+                    }
                     if (sensors is not null && recorder is not null)
                     {
                         recorder.UpdateSlow(sensors.Read());
@@ -156,6 +163,7 @@ public static class GpuStress
             cuda.Free(output);
             sensors?.Dispose();
         }
+        CrashLog.Step($"{label}: finished after {clock.Elapsed:mm\\:ss}: {failure ?? "no failure"}, {wrongRounds} wrong");
         return Finish(label, duration, clock.Elapsed, failure, failedAt, wrongRounds, launches, details, recorder, cancel.IsCancellationRequested);
     }
 

@@ -8,6 +8,26 @@ public partial class App : Application
 {
     private async void OnStartup(object sender, StartupEventArgs e)
     {
+        // Any error that would close the program is written to crash.log first. Errors in the
+        // window's own work are shown and the program keeps running.
+        AppDomain.CurrentDomain.UnhandledException += (_, a) => CrashLog.Write("background thread", a.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, a) =>
+        {
+            CrashLog.Write("background task", a.Exception);
+            a.SetObserved();
+        };
+        DispatcherUnhandledException += (_, a) =>
+        {
+            var file = CrashLog.Write("window", a.Exception);
+            a.Handled = true;
+            if (MainWindow is { IsLoaded: true } w)
+            {
+                MessageBox.Show(w, $"Something went wrong, but the program keeps running:\n\n{a.Exception.Message}\n\nDetails were saved to:\n{file}\n\nPlease send that file to the MGC team.",
+                    "MGC PC Diagnostics", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+        CrashLog.Step($"start, version {typeof(App).Assembly.GetName().Version?.ToString(3)}, args: {string.Join(' ', e.Args)}");
+
         // --blackbox: no window; record in the background until Windows signs out (started by the logon task).
         if (e.Args.Contains("--blackbox"))
         {
