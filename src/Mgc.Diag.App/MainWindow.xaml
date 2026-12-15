@@ -235,41 +235,44 @@
                         </StackPanel>
                     </Border>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <ItemsControl x:Name="ExtraResults">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Style="{StaticResource Card}">
-                                        <StackPanel>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Border CornerRadius="10" Padding="10,2" Background="{Binding Background}" Margin="0,0,10,0">
-                                                    <TextBlock Text="{Binding Label}" FontWeight="Bold" Foreground="{Binding Foreground}"/>
-                                                </Border>
-                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                            <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Foreground="#5D6473" Margin="0,6,0,0" Visibility="{Binding ProblemVisibility}"/>
-                                            <ItemsControl ItemsSource="{Binding Items}" Margin="0,6,0,0">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Grid Margin="0,2">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="260"/>
-                                                                <ColumnDefinition Width="*"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <TextBlock Text="{Binding Name}" Foreground="#5D6473" TextWrapping="Wrap" Margin="0,0,8,0"/>
-                                                            <StackPanel Grid.Column="1">
-                                                                <TextBlock Text="{Binding Value}" Foreground="{Binding Color}" TextWrapping="Wrap"/>
-                                                                <TextBlock Text="{Binding Advice}" Foreground="#5D6473" FontSize="12.5" TextWrapping="Wrap" Visibility="{Binding AdviceVisibility}"/>
-                                                            </StackPanel>
-                                                        </Grid>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <TextBlock Text="{Binding Notes}" TextWrapping="Wrap" Foreground="#5D6473" FontSize="12.5" Margin="0,6,0,0" Visibility="{Binding NotesVisibility}"/>
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <ItemsControl x:Name="ExtraResults" ItemTemplate="{StaticResource SectionTemplate}"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
+
+            <!-- GPU (AI LOAD) -->
+            <TabItem Header="  GPU (AI load)  ">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#5D6473"
+                                       Text="Finds out why the graphics card goes black under heavy (AI) load. Run the tests in this order; each result is saved and feeds the verdict. Save your work first: if the card has the fault, the screen can go black during a test. NVIDIA cards only (CUDA). The A/B test needs &quot;Restart as administrator&quot;."/>
+                            <WrapPanel x:Name="GpuButtons">
+                                <Button Content="Update verdict" Tag="gpu_verdict" Click="OnGpuTest" ToolTip="Which card fails and the likely cause, from Event Viewer and the saved test results"/>
+                                <ComboBox x:Name="StressMinutes" Width="80" Margin="0,0,4,0" VerticalContentAlignment="Center" SelectedIndex="0">
+                                    <ComboBoxItem>10 min</ComboBoxItem>
+                                    <ComboBoxItem>20 min</ComboBoxItem>
+                                    <ComboBoxItem>30 min</ComboBoxItem>
+                                </ComboBox>
+                                <Button Content="1. AI stress test" Tag="gpu_stress" Click="OnGpuTest" ToolTip="Tensor-core load like AI work, with on/off pulses; records the card 10 times a second and says when and how it failed"/>
+                                <Button Content="2. 12V-2x6 connector (1 min)" Tag="gpu_connector" Click="OnGpuTest" ToolTip="Per-pin current and voltage (cards that report it, e.g. ASUS Astral), power supply 12V and power brake under load"/>
+                                <ComboBox x:Name="AbPercent" Width="70" Margin="0,0,4,0" VerticalContentAlignment="Center" SelectedIndex="1">
+                                    <ComboBoxItem>70 %</ComboBoxItem>
+                                    <ComboBoxItem>75 %</ComboBoxItem>
+                                    <ComboBoxItem>80 %</ComboBoxItem>
+                                </ComboBox>
+                                <Button Content="3. Power-limit A/B" Tag="gpu_ab" Click="OnGpuTest" ToolTip="Stress at full power; if it fails, again at a lower power limit. The limit is always put back."/>
+                                <Button Content="4. Video memory test" Tag="vram" Click="OnGpuTest" ToolTip="Fills almost all free video memory with patterns and checks every value"/>
+                            </WrapPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <Button x:Name="GpuStopButton" DockPanel.Dock="Left" Content="Stop test" Click="OnGpuStop" IsEnabled="False"/>
+                                <TextBlock x:Name="GpuText" VerticalAlignment="Center" Foreground="#5D6473" TextWrapping="Wrap"
+                                           Text="Tip: the black box (More checks) also runs the fast GPU recorder and saves the last 60 seconds before every driver reset."/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="GpuResults" ItemTemplate="{StaticResource SectionTemplate}"/>
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>

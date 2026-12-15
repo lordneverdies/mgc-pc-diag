@@ -207,9 +207,63 @@ public partial class MainWindow : Window
         {
             _extras.Add(c);
         }
-        ExtraResults.ItemsSource = _extras.Select(SectionRow.From).ToList();
+        ExtraResults.ItemsSource = _extras.Where(x => !GpuIds.Contains(x.Id)).Select(SectionRow.From).ToList();
+        GpuResults.ItemsSource = _extras.Where(x => GpuIds.Contains(x.Id)).OrderBy(x => Array.IndexOf(GpuIds, x.Id)).Select(SectionRow.From).ToList();
         ReportButton.IsEnabled = true;
     }
+
+    private static readonly string[] GpuIds = ["gpu_verdict", "gpu_stress", "gpu_connector", "gpu_ab", "vram"];
+    private CancellationTokenSource? _gpuCancel;
+
+    private static int Pick(ComboBox box) =>
+        int.Parse(((ComboBoxItem)box.SelectedItem).Content.ToString()!.Split(' ')[0], CultureInfo.InvariantCulture);
+
+    private async void OnGpuTest(object sender, RoutedEventArgs e)
+    {
+        var id = (string)((Button)sender).Tag;
+        if (id == "gpu_ab" && !IsAdmin())
+        {
+            GpuText.Text = "The power-limit A/B test needs administrator rights: click \"Restart as administrator\" first.";
+            return;
+        }
+        if (id is "gpu_stress" or "gpu_ab" && MessageBox.Show(this,
+                "Save your work first. If the graphics card has the fault, the screen can go black during the test (the PC usually recovers by itself within a few seconds).\n\nStart the test?",
+                Diagnostics.Titles[id], MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+        {
+            return;
+        }
+        GpuButtons.IsEnabled = false;
+        GpuStopButton.IsEnabled = true;
+        _gpuCancel = new CancellationTokenSource();
+        try
+        {
+            await Busy($"Running: {Diagnostics.Titles[id]}...", async () =>
+            {
+                var progress = new Progress<string>(m => GpuText.Text = StatusText.Text = m);
+                if (id != "gpu_verdict")
+                {
+                    var options = new GpuTestOptions { Minutes = Pick(StressMinutes), Percent = Pick(AbPercent) };
+                    SetExtra(await Diagnostics.GpuTestAsync(id, options, progress, _gpuCancel.Token));
+                }
+                GpuText.Text = "Updating the verdict...";
+                SetExtra(await Diagnostics.VerdictAsync(SelectedDays(), _pc));
+                GpuText.Text = "Done. The verdict at the top includes this result.";
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            GpuText.Text = "Stopped.";
+        }
+        finally
+        {
+            _gpuCancel.Dispose();
+            _gpuCancel = null;
+            GpuButtons.IsEnabled = true;
+            GpuStopButton.IsEnabled = false;
+        }
+    }
+
+    private void OnGpuStop(object sender, RoutedEventArgs e) => _gpuCancel?.Cancel();
 
     private async void OnExtra(object sender, RoutedEventArgs e)
     {
@@ -553,6 +607,7 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         _testCancel?.Cancel();
+        _gpuCancel?.Cancel();
         _blackBoxCancel?.Cancel();
         StopSensors();
         _sensors?.Dispose();

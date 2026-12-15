@@ -33,5 +33,36 @@
             <Setter Property="Background" Value="White"/>
             <Setter Property="Padding" Value="8"/>
         </Style>
+        <DataTemplate x:Key="SectionTemplate">
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border CornerRadius="10" Padding="10,2" Background="{Binding Background}" Margin="0,0,10,0">
+                                <TextBlock Text="{Binding Label}" FontWeight="Bold" Foreground="{Binding Foreground}"/>
+                            </Border>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Foreground="#5D6473" Margin="0,6,0,0" Visibility="{Binding ProblemVisibility}"/>
+                        <ItemsControl ItemsSource="{Binding Items}" Margin="0,6,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="260"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Name}" Foreground="#5D6473" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding Value}" Foreground="{Binding Color}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Advice}" Foreground="#5D6473" FontSize="12.5" TextWrapping="Wrap" Visibility="{Binding AdviceVisibility}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding Notes}" TextWrapping="Wrap" Foreground="#5D6473" FontSize="12.5" Margin="0,6,0,0" Visibility="{Binding NotesVisibility}"/>
+                    </StackPanel>
+                </Border>
+        </DataTemplate>
     </Application.Resources>
 </Application>

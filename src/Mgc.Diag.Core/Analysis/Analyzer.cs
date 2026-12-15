@@ -89,9 +89,16 @@ public sealed class Analyzer
                 "whether the problems follow one mode; install the graphics driver from the laptop maker's support page " +
                 "if the newest NVIDIA/AMD driver does not help; update the BIOS from the laptop maker.");
         }
+        if (graphics.Count > 0 && Mgc.Diag.Checks.GpuEvidence.FromEvents(matched.Select(m => m.Raw), pc) is { Card: not null } blame)
+        {
+            notes.Insert(0, $"The failing graphics card is the {blame.Card.Name}: {blame.Why}. " +
+                (pc?.Gpus.Count > 1 ? "The other graphics in the list are not the problem. " : "") +
+                "Use \"GPU (AI load)\" in the window app to find out whether the cause is power, heat, video memory or the driver.");
+        }
         if (recurringGraphics && pc is not null)
         {
-            foreach (var gpu in pc.Gpus.Where(g => g.DriverDate is { } d && pc.LastBoot is { } b && b - d > TimeSpan.FromDays(180)))
+            var blamed = Mgc.Diag.Checks.GpuEvidence.FromEvents(matched.Select(m => m.Raw), pc).Card;
+            foreach (var gpu in pc.Gpus.Where(g => (blamed is null ? !g.IsIntegrated : g == blamed) && g.DriverDate is { } d && pc.LastBoot is { } b && b - d > TimeSpan.FromDays(180)))
             {
                 notes.Add($"The {gpu.Name} driver ({gpu.FriendlyDriverVersion}) is from {gpu.DriverDate:yyyy-MM-dd}, more than " +
                     "6 months old. Try a newer one.");
@@ -102,10 +109,10 @@ public sealed class Analyzer
             notes.Add("The laptop is running on battery right now. The GPU gets less power on battery, and some laptops " +
                 "are only unstable on battery or only on the charger. Note which one it is when problems happen.");
         }
-        if (matched.Any(m => m.Event.Detail?.Contains("0x1A8", StringComparison.Ordinal) == true))
+        if (matched.Any(m => m.Event.Detail?.Contains("0x1A8", StringComparison.Ordinal) == true || m.Event.Detail?.Contains("0x1B8", StringComparison.Ordinal) == true))
         {
-            notes.Add("Windows could not start the graphics driver at least once and switched to the basic display " +
-                "driver (code 0x1A8). That is when the monitor goes black or drops to a low resolution.");
+            notes.Add("Windows itself detected black screens (codes 0x1A8 and 0x1B8): the graphics card stopped showing " +
+                "a picture and had to be reset. That matches the monitor going black.");
         }
         if (matched.Count(m => m.Rule.Code == "hardware_corrected") >= 10)
         {

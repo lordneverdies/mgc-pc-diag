@@ -111,7 +111,7 @@ public static class NvidiaSmi
             {
                 if (key.Equals("Driver Version", StringComparison.OrdinalIgnoreCase))
                 {
-                    driver = value;
+                    driver = value.Split('[')[0].Trim(); // newer drivers add "[Deprecated; ...]"
                 }
             }
             else
@@ -142,7 +142,8 @@ public static class NvidiaSmi
                                     || kv.Key.StartsWith("Clocks Throttle Reasons/", StringComparison.OrdinalIgnoreCase))
                                    && kv.Value.Equals("Active", StringComparison.OrdinalIgnoreCase))
             .Select(kv => kv.Key[(kv.Key.LastIndexOf('/') + 1)..])
-            .Where(n => !n.Contains("Counters", StringComparison.OrdinalIgnoreCase))
+            .Where(n => n.Length > 0 && !n.Contains("Counters", StringComparison.OrdinalIgnoreCase))
+            .Distinct()
             .ToList();
 
         return new NvidiaGpuState(
@@ -200,8 +201,10 @@ public static class NvidiaSmi
             {
                 items.Add(new CheckItem("PCIe generation now", $"Gen {gc} (card supports Gen {gm})", CheckState.Info));
             }
+            items.Add(new CheckItem("Speed limits active now", g.ActiveLimits.Count == 0 ? "none" : string.Join(", ", g.ActiveLimits)));
             if (g.ActiveLimits.Count > 0)
             {
+                items.RemoveAt(items.Count - 1);
                 var bad = g.ActiveLimits.Where(l => l.Contains("Thermal", StringComparison.OrdinalIgnoreCase) || l.Contains("Brake", StringComparison.OrdinalIgnoreCase) || l.Equals("HW Slowdown", StringComparison.OrdinalIgnoreCase)).ToList();
                 items.Add(new CheckItem("Speed limits active now", string.Join(", ", g.ActiveLimits), bad.Count > 0 ? CheckState.Warning : CheckState.Info,
                     bad.Count > 0 ? "The card is being slowed down by heat or by a power brake signal. Check cooling, and for a power brake, the power supply and GPU power cables." : null));

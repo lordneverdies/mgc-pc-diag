@@ -81,8 +81,10 @@ Fields that were not measured are left out. Rule codes in `findings` are stable 
 `src/Mgc.Diag.Core/Rules/RuleCatalog.cs` and `docs/how-to-run.md`). New fields may be added;
 existing ones keep their meaning. A breaking change raises `version`.
 
-Ids in `checks`: `setup`, `smart`, `dumps`, `reliability`, `gpu_link`, `network` (all run by the full
-check), and `stutter`, `bench` when those were run. `state` is `info`, `ok`, `warning` or `problem`.
+Ids in `checks`: `gpu_verdict` (first), `setup`, `smart`, `dumps`, `reliability`, `gpu_link`, `network` (all run by the full
+check), and `stutter`, `bench` when those were run. The GPU tests (`Diagnostics.GpuTestAsync` with
+`gpu_stress`, `vram`, `gpu_ab`, `gpu_connector`) are never run by the full check; their saved results
+feed `gpu_verdict`, whose items include "Chance: ..." lines with a percentage per cause. `state` is `info`, `ok`, `warning` or `problem`.
 Turn them off with `CheckOptions.Extras = false`.
 
 ## Status rules

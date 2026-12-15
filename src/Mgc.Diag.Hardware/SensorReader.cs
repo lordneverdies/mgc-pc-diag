@@ -16,7 +16,7 @@ public sealed class SensorReader : ISensorFeed, IDisposable
     private static readonly HashSet<SensorType> Shown =
     [
         SensorType.Temperature, SensorType.Load, SensorType.Clock, SensorType.Fan, SensorType.Power,
-        SensorType.Data, SensorType.SmallData, SensorType.Level, SensorType.Voltage,
+        SensorType.Data, SensorType.SmallData, SensorType.Level, SensorType.Voltage, SensorType.Current,
     ];
 
     private readonly Computer _computer;
@@ -68,7 +68,8 @@ public sealed class SensorReader : ISensorFeed, IDisposable
         foreach (var s in hw.Sensors)
         {
             // Motherboard voltage lists are long and mean little to most people; keep CPU and GPU ones.
-            if (Shown.Contains(s.SensorType) && !(s.SensorType == SensorType.Voltage && kind is not ("Gpu" or "Cpu")))
+            // ...except the +12V rail, which shows whether the power supply sags under GPU load.
+            if (Shown.Contains(s.SensorType) && !(s.SensorType == SensorType.Voltage && kind is not ("Gpu" or "Cpu") && !s.Name.Contains("12V", StringComparison.OrdinalIgnoreCase)))
             {
                 list.Add(new SensorReading(topName, kind, s.SensorType.ToString(), s.Name, s.Value, s.Min, s.Max));
             }

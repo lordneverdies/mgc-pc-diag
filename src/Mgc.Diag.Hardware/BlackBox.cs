@@ -26,6 +26,7 @@ public sealed class BlackBox : IDisposable
     private readonly List<EventLogWatcher> _watchers = [];
     private ISensorFeed _sensors = ISensorFeed.None;
     private SensorReader? _reader;
+    private GpuRecorder? _gpu;
 
     /// <summary>Saved files, newest first, with a one-line summary each.</summary>
     public static IReadOnlyList<(string File, DateTime Time)> Saved() =>
@@ -48,9 +49,11 @@ public sealed class BlackBox : IDisposable
         {
             _sensors = ISensorFeed.None;
         }
+        _gpu = GpuRecorder.Start();
         Watch("System", "*[System[Provider[@Name='Display'] and EventID=4101]]", "gpu-driver-reset", say);
+        Watch("System", "*[System[Provider[@Name='nvlddmkm'] and (Level=1 or Level=2)]]", "nvidia-driver-error", say);
         Watch("Application", "*[System[EventID=1001]]", "error-report", say, e => e.Properties.Count > 2 && e.Properties[2].Value?.ToString() == "LiveKernelEvent");
-        say?.Invoke($"Black box recording. Files: {Folder}");
+        say?.Invoke($"Black box recording{(_gpu is null ? "" : $", with the fast GPU recorder on {_gpu.CardName} (10 readings a second)")}. Files: {Folder}");
 
         var hasNvidia = NvidiaSmiReader.Find() is not null;
         var tick = 0;
@@ -65,7 +68,9 @@ public sealed class BlackBox : IDisposable
                     var s = NvidiaSmiReader.Sample();
                     limits = s is null ? null : string.Join("+", NvidiaSmi.ReasonNames(s.Reasons).Where(r => r != "Idle"));
                 }
-                _log.Add(Sample(_sensors.Read(), limits));
+                var readings = _sensors.Read();
+                _gpu?.UpdateSlow(readings);
+                _log.Add(Sample(readings, limits));
                 if (++tick % 10 == 0)
                 {
                     Flush();
@@ -127,10 +132,30 @@ public sealed class BlackBox : IDisposable
         File.Move(tmp, LivePath, overwrite: true);
     }
 
+    private DateTimeOffset _lastSave = DateTimeOffset.MinValue;
+
     private void Save(string what, Action<string>? say)
     {
+        // One failure writes several events within seconds; keep the first.
+        if (DateTimeOffset.Now - _lastSave < TimeSpan.FromSeconds(30))
+        {
+            return;
+        }
+        _lastSave = DateTimeOffset.Now;
         try
         {
+            if (_gpu is not null)
+            {
+                var trace = _gpu.Trace.Snapshot();
+                var (summary, hints) = GpuTrace.Explain(trace);
+                var gpuPath = Path.Combine(Folder, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss}_{what}_gpu-60s.csv");
+                File.WriteAllText(gpuPath, GpuTrace.ToCsv(trace, $"{what} at {DateTime.Now:yyyy-MM-dd HH:mm:ss} on {_gpu.CardName}: {summary}"));
+                GpuLab.Save(new GpuLabResult("recorded", DateTimeOffset.Now,
+                    new CheckSection("gpu_recorded", "Real failure caught by the GPU recorder",
+                        [new CheckItem("Failure", $"{what} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}", CheckState.Problem)], [summary, "Readings: " + gpuPath]),
+                    hints));
+                say?.Invoke($"Saved the last 60 s of the graphics card ({Path.GetFileName(gpuPath)}): {summary}");
+            }
             var snap = _log.Snapshot();
             var path = Path.Combine(Folder, $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss}_{what}.csv");
             File.WriteAllText(path, BlackBoxLog.ToCsv(snap, $"{what} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}. {BlackBoxLog.Summarize(snap)}"));
@@ -279,6 +304,7 @@ public sealed class BlackBox : IDisposable
             w.Enabled = false;
             w.Dispose();
         }
+        _gpu?.Dispose();
         _reader?.Dispose();
     }
 }

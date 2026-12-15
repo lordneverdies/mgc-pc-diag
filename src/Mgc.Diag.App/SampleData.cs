@@ -59,6 +59,22 @@ internal static class SampleData
         stutter.Add("nvlddmkm.sys", false, 1450);
         stutter.Add("ndis.sys", false, 310);
         stutter.Add("acpi.sys", true, 95);
-        return new FullReport(now, pc, scan, updates, sensors, tests, [setup, gpu, dumps, smart, stutter.Evaluate(TimeSpan.FromSeconds(60))]);
+        var stress = new CheckSection("gpu_stress", "AI stress test",
+            [new CheckItem("Result", "FAILED after 7 min 42 s: Windows reset the graphics driver (black screen)", CheckState.Problem,
+                "The card failed under AI-type load: the same fault as the black screens, now reproducible. See the readings at the failure below."),
+             new CheckItem("At the failure", "power 139 W (limit 140 W), 2250 MHz, 84 °C; power brake 0.4 s before the reset", CheckState.Problem),
+             new CheckItem("Highest power", "140 W"),
+             new CheckItem("Highest GPU temperature", "87 °C", CheckState.Ok),
+             new CheckItem("What limited the card", "Power cap, HW power brake", CheckState.Warning)],
+            ["Card: NVIDIA GeForce RTX 5070 Ti Laptop GPU, 70 multiprocessors, tensor cores (CUDA, half precision).", "9,240 batches of tensor-core work, every 10th checked against the first result."]);
+        var (connector, connectorHints) = ConnectorCheck.Evaluate(new ConnectorFacts("NVIDIA GeForce RTX 5090", "ASUS",
+            [12.02f, 12.01f, 11.98f, 12.03f, 12.02f, 11.97f], [8.1f, 7.9f, 3.2f, 8.4f, 8.2f, 9.6f], 12.10f, 11.85f, 32, 575, 575, 0x4, true));
+        var lab = new List<GpuLabResult>
+        {
+            new("gpu_stress", now.AddMinutes(-40), stress, [new CauseHint(GpuCause.Power, 5, "The card received a power brake 0.4 s before the reset.")]),
+            new("gpu_connector", now.AddMinutes(-20), connector, connectorHints),
+        };
+        var verdict = GpuVerdict.Evaluate(GpuEvidence.FromEvents(events, pc), lab, now);
+        return new FullReport(now, pc, scan, updates, sensors, tests, [verdict, stress, connector, setup, gpu, dumps, smart, stutter.Evaluate(TimeSpan.FromSeconds(60))]);
     }
 }

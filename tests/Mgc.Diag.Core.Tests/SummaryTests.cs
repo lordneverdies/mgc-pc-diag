@@ -29,7 +29,7 @@ public class SummaryTests
         var report = new Analyzer().Analyze(events, DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
 
         Assert.Contains(report.Summary, n => n.StartsWith("Recurring graphics fault: 140 graphics problems on 14 different days"));
-        Assert.Contains(report.Summary, n => n.Contains("basic display driver"));
+        Assert.Contains(report.Summary, n => n.Contains("detected black screens"));
         var text = ReportWriter.ToText(report, TimeZoneInfo.Utc);
         Assert.True(text.IndexOf("SUMMARY", StringComparison.Ordinal) < text.IndexOf("CRASHES", StringComparison.Ordinal));
         Assert.DoesNotContain("  What", text.Replace("    What to check:", ""));

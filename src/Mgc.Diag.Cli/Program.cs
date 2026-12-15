@@ -58,6 +58,7 @@ try
         "bench" => await Benchmark(opt),
         "blackbox" => await BlackBoxCommand(opt),
         "memtest" => MemTest(),
+        "gpu-verdict" or "gpu-stress" or "vram" or "gpu-ab" or "connector" => await GpuCommand(opt),
         _ => await Run(opt, sensors: true, online: !opt.Offline, events: true),
     };
 }
@@ -212,6 +213,55 @@ async Task<int> Extra(Options o)
     }
     var text = CheckWriter.ToText(section);
     Console.WriteLine(text);
+    if (o.JsonPath is not null)
+    {
+        File.WriteAllText(o.JsonPath, System.Text.Json.JsonSerializer.Serialize(section, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+    return SectionCode(section);
+}
+
+async Task<int> GpuCommand(Options o)
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Works only on Windows.");
+        return 2;
+    }
+    var progress = new Progress<string>(m =>
+    {
+        if (Console.IsOutputRedirected)
+        {
+            return;
+        }
+        Console.Write("\r" + m.PadRight(110)[..110]);
+    });
+    CheckSection section;
+    if (o.Command == "gpu-verdict")
+    {
+        Console.WriteLine($"Reading Event Viewer ({o.Days} days) and the saved GPU test results...");
+        section = await Diagnostics.VerdictAsync(o.Days, null, cancel.Token);
+    }
+    else
+    {
+        var id = o.Command switch { "gpu-stress" => "gpu_stress", "gpu-ab" => "gpu_ab", "connector" => "gpu_connector", _ => "vram" };
+        var options = new GpuTestOptions
+        {
+            Minutes = o.Minutes ?? 10,
+            Percent = o.Percent,
+            Passes = o.Passes,
+            WithLoad = !o.Idle,
+        };
+        Console.WriteLine(id switch
+        {
+            "gpu_stress" => $"AI stress test for {options.Minutes:0.#} minutes: tensor-core load like AI work, with on/off pulses. Ctrl+C stops it. Save your work first: the screen may go black if the card has the fault.",
+            "gpu_ab" => $"Power-limit A/B test: up to 2 x {options.Minutes:0.#} minutes (full power, then {options.Percent} % if it failed). Needs administrator. The limit is always put back.",
+            "gpu_connector" => options.WithLoad ? "12V-2x6 connector check with one minute of full load..." : "12V-2x6 connector check at idle...",
+            _ => $"Video memory test, {options.Passes} passes. Close games and AI programs first.",
+        });
+        section = await Diagnostics.GpuTestAsync(id, options, progress, cancel.Token);
+    }
+    Console.WriteLine();
+    Console.WriteLine(CheckWriter.ToText(section));
     if (o.JsonPath is not null)
     {
         File.WriteAllText(o.JsonPath, System.Text.Json.JsonSerializer.Serialize(section, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
@@ -408,6 +458,11 @@ static Options? Menu()
     Console.WriteLine("  B  Black box: record the last 10 minutes before a crash (leave it running)");
     Console.WriteLine("  N  Network check: ping, jitter, packet loss");
     Console.WriteLine("  M  Full RAM test with Windows Memory Diagnostic (restarts the PC)");
+    Console.WriteLine("  G  GPU verdict: which graphics card fails, and why (power, heat, video memory, driver)");
+    Console.WriteLine("  A  AI stress test for the graphics card (10 minutes, NVIDIA)");
+    Console.WriteLine("  V  Video memory (VRAM) test (NVIDIA)");
+    Console.WriteLine("  P  Power-limit A/B test (2 x 10 minutes, administrator)");
+    Console.WriteLine("  C  12V-2x6 power connector check (1 minute of load)");
     Console.WriteLine("  Q  Quit");
     Console.WriteLine();
     Console.Write("Choose: ");
@@ -428,6 +483,11 @@ static Options? Menu()
         'b' or 'B' => new Options("blackbox"),
         'n' or 'N' => new Options("network"),
         'm' or 'M' => new Options("memtest"),
+        'g' or 'G' => new Options("gpu-verdict"),
+        'a' or 'A' => new Options("gpu-stress"),
+        'v' or 'V' => new Options("vram"),
+        'p' or 'P' => new Options("gpu-ab"),
+        'c' or 'C' => new Options("connector"),
         _ => null,
     };
 }
@@ -456,6 +516,13 @@ static void PrintHelp() => Console.WriteLine("""
       mgc-diag blackbox            record the last 10 minutes before a crash (--install: start with
                                    Windows, --uninstall, --list: saved recordings)
       mgc-diag memtest             start Windows Memory Diagnostic (full RAM test at restart)
+      mgc-diag gpu-verdict         which graphics card fails and the likely cause (power, heat,
+                                   video memory, driver), from Event Viewer and the GPU tests
+      mgc-diag gpu-stress [--minutes N]  AI-type tensor-core stress test with the fast GPU recorder
+      mgc-diag vram [--passes N]   video memory test (NVIDIA)
+      mgc-diag gpu-ab [--percent 75] [--minutes N]   stress at full power, then at a lower power
+                                   limit if it failed; the limit is put back (administrator)
+      mgc-diag connector [--idle]  12V-2x6 pins and the power supply's 12V under one minute of load
 
     Options:
       --days N            how many days of Event Viewer to check (default 14)
@@ -487,9 +554,12 @@ internal sealed record Options(string Command)
     public bool SecondsSet { get; init; }
     public string? CompareFolder { get; init; }
     public string? Action { get; init; }
+    public int Percent { get; init; } = 75;
+    public int Passes { get; init; } = 3;
+    public bool Idle { get; init; }
 
     private static readonly string[] Commands =
-        ["check", "events", "hw", "updates", "test", "health", "setup", "network", "smart", "dumps", "reliability", "gpulimits", "stutter", "bench", "blackbox", "memtest"];
+        ["check", "events", "hw", "updates", "test", "health", "setup", "network", "smart", "dumps", "reliability", "gpulimits", "stutter", "bench", "blackbox", "memtest", "gpu-verdict", "gpu-stress", "vram", "gpu-ab", "connector"];
 
     public static Options? Parse(string[] args)
     {
@@ -537,6 +607,17 @@ internal sealed record Options(string Command)
                     break;
                 case "--install" or "--uninstall" or "--list" or "--run" when o.Command == "blackbox":
                     o = o with { Action = args[i][2..] };
+                    break;
+                case "--percent" when i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pc) && pc is >= 50 and <= 95:
+                    o = o with { Percent = pc };
+                    i++;
+                    break;
+                case "--passes" when i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ps) && ps is > 0 and <= 20:
+                    o = o with { Passes = ps };
+                    i++;
+                    break;
+                case "--idle" when o.Command == "connector":
+                    o = o with { Idle = true };
                     break;
                 case "--watch":
                     o = o with { Watch = true };

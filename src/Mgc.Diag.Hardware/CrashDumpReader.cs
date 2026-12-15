@@ -9,7 +9,7 @@ public static class CrashDumpReader
 {
     private const int ReadBytes = 8 << 20;
 
-    public static CheckSection Check(int days = 30)
+    public static CheckSection Check(int days = 30, Mgc.Diag.Pc.GpuInfo? graphicsCard = null)
     {
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var since = DateTime.Now.AddDays(-days);
@@ -74,7 +74,7 @@ public static class CrashDumpReader
         var problem = denied && dumps.Count == 0
             ? "Windows keeps crash dumps private. Click \"Restart as administrator\" (or run the console app as administrator) to read them."
             : denied ? "Some dumps could not be read without administrator rights." : null;
-        return CrashDumps.Evaluate(dumps, problem);
+        return CrashDumps.Evaluate(dumps, problem, null, graphicsCard);
     }
 
     private static DateTime SafeTime(string path)

@@ -6,6 +6,18 @@ public sealed record GpuInfo(string Name, string DriverVersion, DateTimeOffset? 
 {
     public bool IsNvidia => Name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) || Name.Contains("GeForce", StringComparison.OrdinalIgnoreCase);
 
+    public bool IsAmd => Name.Contains("AMD", StringComparison.OrdinalIgnoreCase) || Name.Contains("Radeon", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsIntel => Name.Contains("Intel", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Graphics built into the CPU (AMD "Radeon(TM) Graphics", Intel UHD/Iris/"Intel(R) Graphics"),
+    /// as opposed to a separate graphics card.
+    /// </summary>
+    public bool IsIntegrated =>
+        System.Text.RegularExpressions.Regex.IsMatch(Name, @"^(AMD )?Radeon(\(TM\))? (\d{3}M )?Graphics$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+        || IsIntel && !Name.Contains("Arc(TM) A", StringComparison.OrdinalIgnoreCase) && !Name.Contains("Arc(TM) B", StringComparison.OrdinalIgnoreCase) && !Name.Contains("Arc A", StringComparison.OrdinalIgnoreCase) && !Name.Contains("Arc B", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The version people know: NVIDIA's "566.14" instead of Windows' "32.0.15.6614".</summary>
     public string FriendlyDriverVersion => IsNvidia && NvidiaVersion(DriverVersion) is { } v ? v : DriverVersion;
 
@@ -61,6 +73,7 @@ public sealed record SensorReading(string Hardware, string HardwareKind, string 
         "Fan" => "RPM",
         "Power" => "W",
         "Voltage" => "V",
+        "Current" => "A",
         "Data" => "GB",
         "SmallData" => "MB",
         "Throughput" => "B/s",

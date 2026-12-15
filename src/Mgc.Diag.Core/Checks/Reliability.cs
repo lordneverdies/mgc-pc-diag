@@ -6,9 +6,30 @@ namespace Mgc.Diag.Checks;
 public sealed record ReliabilityRecord(DateTimeOffset Time, string Source, int EventId, string Product, string Message)
 {
     public bool IsChange =>
-        Source.Contains("WindowsUpdateClient", StringComparison.OrdinalIgnoreCase) && EventId == 19
-        || Source.Equals("MsiInstaller", StringComparison.OrdinalIgnoreCase) && EventId is 11707 or 1033
-        || Source.Contains("UserPnp", StringComparison.OrdinalIgnoreCase) && EventId is 20001 or 20003;
+        (Source.Contains("WindowsUpdateClient", StringComparison.OrdinalIgnoreCase) && EventId == 19
+         || Source.Equals("MsiInstaller", StringComparison.OrdinalIgnoreCase) && EventId is 11707 or 1033
+         || Source.Contains("UserPnp", StringComparison.OrdinalIgnoreCase) && EventId is 20001 or 20003)
+        && !IsRoutine;
+
+    /// <summary>Daily virus definitions and Store app updates: they happen all the time and do not break drivers.</summary>
+    public bool IsRoutine
+    {
+        get
+        {
+            var w = What;
+            return w.Contains("Security Intelligence Update", StringComparison.OrdinalIgnoreCase)
+                   || w.Contains("KB2267602", StringComparison.OrdinalIgnoreCase)
+                   || w.Contains("Malicious Software Removal", StringComparison.OrdinalIgnoreCase)
+                   || w.Contains("KB890830", StringComparison.OrdinalIgnoreCase)
+                   || System.Text.RegularExpressions.Regex.IsMatch(w, @"^9[A-Z0-9]{11}-")   // Microsoft Store apps
+                   || w.Contains("Microsoft Edge", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Drivers, firmware and Windows' own monthly updates: the changes most likely to cause new problems.</summary>
+    public int Importance =>
+        System.Text.RegularExpressions.Regex.IsMatch(What, @"Display|NVIDIA|AMD|Intel|Firmware|BIOS|Driver|Chipset", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || Source.Contains("UserPnp", StringComparison.OrdinalIgnoreCase) ? 2
+        : What.Contains("Cumulative", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
 
     public bool IsProblem =>
         Source.Equals("Application Error", StringComparison.OrdinalIgnoreCase)
@@ -68,7 +89,9 @@ public static class ReliabilityAnalysis
         items.Add(new CheckItem("Installs and updates recorded", changes.Count.ToString(CultureInfo.InvariantCulture)));
 
         var found = 0;
-        foreach (var c in changes)
+        var flaggedDays = new HashSet<DateOnly>();
+        // Most important change first, so a driver wins over an app installed the same day.
+        foreach (var c in changes.OrderByDescending(c => c.Importance).ThenBy(c => c.Time))
         {
             var afterEnd = c.Time.AddDays(7) < now ? c.Time.AddDays(7) : now;
             var daysAfter = (afterEnd - c.Time).TotalDays;
@@ -81,7 +104,7 @@ public static class ReliabilityAnalysis
             var daysBefore = Math.Max(1, (c.Time - beforeStart).TotalDays);
             var before = problems.Count(p => p.Time >= beforeStart && p.Time < c.Time) / daysBefore;
             var after = problems.Count(p => p.Time >= c.Time && p.Time < afterEnd) / daysAfter;
-            if (after >= 1 && after >= 2 * before + 0.5)
+            if (after >= 1 && after >= 2 * before + 0.5 && flaggedDays.Add(DateOnly.FromDateTime(c.Time.UtcDateTime)))
             {
                 found++;
                 if (found <= 5)

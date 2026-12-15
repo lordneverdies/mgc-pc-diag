@@ -23,6 +23,15 @@ public sealed record CheckOptions
     public bool Extras { get; init; } = true;
 }
 
+/// <summary>Settings for the GPU tests.</summary>
+public sealed record GpuTestOptions
+{
+    public double Minutes { get; init; } = 10;
+    public int Passes { get; init; } = 3;
+    public int Percent { get; init; } = 75;
+    public bool WithLoad { get; init; } = true;
+}
+
 /// <summary>
 /// The one entry point that runs a full check on this PC and returns a <see cref="FullReport"/>.
 /// The console app, the window app and (later) the MGC PC client all call this, so they agree.
@@ -38,12 +47,12 @@ public static class Diagnostics
         var pc = await Task.Run(PcInfoReader.Read, cancel).ConfigureAwait(false);
 
         Say($"Reading Event Viewer, last {options.Days} days...");
-        var events = await Task.Run(() =>
+        var (events, evidence) = await Task.Run(() =>
         {
             var until = DateTimeOffset.UtcNow;
             var since = until.AddDays(-options.Days);
             var list = new WindowsEventSource().Read(since, cancel).ToList();
-            return new Analyzer().Analyze(list, since, until, Environment.MachineName, pc);
+            return (new Analyzer().Analyze(list, since, until, Environment.MachineName, pc), GpuEvidence.FromEvents(list, pc));
         }, cancel).ConfigureAwait(false);
 
         UpdateReport? updates = null;
@@ -83,6 +92,8 @@ public static class Diagnostics
         var extras = new List<CheckSection>();
         if (options.Extras)
         {
+            // The GPU verdict goes first: it names the failing card and the likely cause.
+            extras.Add(GpuVerdict.Evaluate(evidence, GpuLab.Load(), DateTimeOffset.Now));
             foreach (var id in QuickChecks)
             {
                 if (id == "network" && !options.Online)
@@ -112,7 +123,66 @@ public static class Diagnostics
         ["network"] = "network",
         ["stutter"] = "stutter check (driver latency)",
         ["bench"] = "benchmark",
+        ["gpu_verdict"] = "GPU verdict",
+        ["gpu_stress"] = "AI stress test",
+        ["vram"] = "video memory (VRAM) test",
+        ["gpu_ab"] = "power-limit A/B test",
+        ["gpu_connector"] = "12V-2x6 power connector",
     };
+
+    /// <summary>The dedicated graphics card (an NVIDIA one first); never the processor's built-in graphics when there is another.</summary>
+    public static GpuInfo? MainCard(PcInfo pc) =>
+        pc.Gpus.FirstOrDefault(g => g.IsNvidia && !g.IsIntegrated) ?? pc.Gpus.FirstOrDefault(g => !g.IsIntegrated) ?? pc.Gpus.FirstOrDefault();
+
+    /// <summary>The GPU verdict on its own: reads Event Viewer and the saved GPU test results.</summary>
+    public static Task<CheckSection> VerdictAsync(int days = 14, PcInfo? pc = null, CancellationToken cancel = default) => Task.Run(() =>
+    {
+        pc ??= PcInfoReader.Read();
+        var list = new WindowsEventSource().Read(DateTimeOffset.UtcNow.AddDays(-days), cancel).ToList();
+        return GpuVerdict.Evaluate(GpuEvidence.FromEvents(list, pc), GpuLab.Load(), DateTimeOffset.Now);
+    }, cancel);
+
+    /// <summary>
+    /// Runs one of the GPU tests and saves its result for the verdict:
+    /// gpu_stress (minutes), vram (passes), gpu_ab (minutes per run, percent), gpu_connector (load or not).
+    /// </summary>
+    public static async Task<CheckSection> GpuTestAsync(string id, GpuTestOptions options, IProgress<string>? progress = null, CancellationToken cancel = default)
+    {
+        CheckSection section;
+        IReadOnlyList<CauseHint> hints;
+        try
+        {
+            switch (id)
+            {
+                case "gpu_stress":
+                    var o = await GpuStress.RunAsync(TimeSpan.FromMinutes(options.Minutes), progress, cancel).ConfigureAwait(false);
+                    (section, hints) = (o.Section, o.Hints);
+                    break;
+                case "vram":
+                    (section, hints) = await VramTest.RunAsync(options.Passes, progress, cancel).ConfigureAwait(false);
+                    break;
+                case "gpu_ab":
+                    (section, hints) = await PowerAbTest.RunAsync(options.Percent, TimeSpan.FromMinutes(options.Minutes), progress, cancel).ConfigureAwait(false);
+                    break;
+                case "gpu_connector":
+                    (section, hints) = await ConnectorReader.RunAsync(options.WithLoad, progress, cancel).ConfigureAwait(false);
+                    break;
+                default:
+                    throw new ArgumentException("unknown GPU test " + id, nameof(id));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not ArgumentException)
+        {
+            var title = Titles.GetValueOrDefault(id, id);
+            return CheckSection.Failed(id, char.ToUpperInvariant(title[0]) + title[1..], "The test failed: " + ex.Message);
+        }
+        // Only results that say something are kept for the verdict.
+        if (section.Items.Any(i => i.Name == "Result" && i.State != CheckState.Info) || hints.Count > 0)
+        {
+            GpuLab.Save(new GpuLabResult(id, DateTimeOffset.Now, section, hints));
+        }
+        return section;
+    }
 
     /// <summary>Runs one extra check by id. Returns null when it does not apply (gpu_link without an NVIDIA card).</summary>
     public static async Task<CheckSection?> ExtraAsync(string id, PcInfo? pc = null, IProgress<string>? progress = null, CancellationToken cancel = default, TimeSpan? stutterTime = null)
@@ -123,7 +193,8 @@ public static class Diagnostics
             {
                 "setup" => await Task.Run(() => SetupReader.Check(pc), cancel).ConfigureAwait(false),
                 "smart" => await Task.Run(SmartReader.Check, cancel).ConfigureAwait(false),
-                "dumps" => await Task.Run(() => CrashDumpReader.Check(), cancel).ConfigureAwait(false),
+                "dumps" => await Task.Run(() => CrashDumpReader.Check(30, MainCard(pc ?? PcInfoReader.Read())), cancel).ConfigureAwait(false),
+                "gpu_verdict" => await VerdictAsync(14, pc, cancel).ConfigureAwait(false),
                 "reliability" => await Task.Run(() => ReliabilityReader.Check(), cancel).ConfigureAwait(false),
                 "gpu_link" => await Task.Run(NvidiaSmiReader.Check, cancel).ConfigureAwait(false),
                 "network" => await NetworkReader.CheckAsync(pc?.IsLaptop ?? PcInfoReader.Read().IsLaptop, cancel: cancel).ConfigureAwait(false),

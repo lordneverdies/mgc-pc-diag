@@ -30,12 +30,12 @@ public static class CrashDumps
     private static readonly string[] Known =
     [
         "nvlddmkm.sys", "amdkmdag.sys", "amdkmdap.sys", "atikmdag.sys", "atikmpag.sys", "igdkmd64.sys", "igdkmdn64.sys", "igdkmdnd64.sys",
-        "dxgkrnl.sys", "dxgmms2.sys", "watchdog.sys",
         "rt640x64.sys", "e1d68x64.sys", "netwtw10.sys", "netwtw14.sys", "netwtw08.sys", "rtwlane.sys", "rtwlanu.sys", "athw8x.sys",
         "stornvme.sys", "storport.sys", "iastorac.sys", "iastorvd.sys",
         "vgk.sys", "easyanticheat.sys", "easyanticheat_eos.sys", "bedaisy.sys", "faceit.sys", "eaanticheat.sys",
         "wdfilter.sys", "aswsp.sys", "bdselfpr.sys",
         "nvvad64v.sys", "nvhda64v.sys", "rtkvhd64.sys",
+        "dxgkrnl.sys", "dxgmms2.sys", "watchdog.sys",
     ];
 
     // Always loaded and almost never the real cause; listed last.
@@ -64,9 +64,10 @@ public static class CrashDumps
         var time = ft > 0 && ft < DateTime.MaxValue.ToFileTimeUtc() ? new DateTimeOffset(DateTime.FromFileTimeUtc(ft)) : fileTime;
 
         var drivers = DriverNames(data);
-        var suspect = drivers.FirstOrDefault(d => Known.Contains(d, StringComparer.OrdinalIgnoreCase))
+        // The order of Known is the order of blame: a card maker's driver before Windows' own graphics parts.
+        var suspect = drivers.Where(d => Rank(d) < Known.Length).OrderBy(Rank).FirstOrDefault()
                       ?? SuspectFromCode(code);
-        var ordered = drivers.OrderBy(d => Known.Contains(d, StringComparer.OrdinalIgnoreCase) ? 0 : Core.Contains(d) ? 2 : 1).ToList();
+        var ordered = drivers.OrderBy(d => Rank(d) < Known.Length ? Rank(d) : Core.Contains(d) ? 2000 : 1000).ToList();
         return new DumpInfo(file, kind, time, code, p, processors, suspect, ordered);
     }
 
@@ -106,12 +107,29 @@ public static class CrashDumps
         return found;
     }
 
+    private static int Rank(string driver)
+    {
+        var i = Array.FindIndex(Known, k => k.Equals(driver, StringComparison.OrdinalIgnoreCase));
+        if (i < 0)
+        {
+            return int.MaxValue;
+        }
+        // Windows' graphics parts only point at "a graphics driver"; rank them after everything else known.
+        return driver is "dxgkrnl.sys" or "dxgmms2.sys" or "watchdog.sys" ? Known.Length - 1 : i;
+    }
+
     private static bool IsNameChar(byte c) => c is >= (byte)'a' and <= (byte)'z' or >= (byte)'A' and <= (byte)'Z' or >= (byte)'0' and <= (byte)'9' or (byte)'_' or (byte)'-';
 
     private static string? SuspectFromCode(uint code) => StopCodes.Find(code)?.Area == Area.Graphics ? "graphics driver" : null;
 
-    public static CheckSection Evaluate(IReadOnlyList<DumpInfo> dumps, string? problem, TimeZoneInfo? zone = null)
+    public static CheckSection Evaluate(IReadOnlyList<DumpInfo> dumps, string? problem, TimeZoneInfo? zone = null, Mgc.Diag.Pc.GpuInfo? graphicsCard = null)
     {
+        // A graphics hang dump that names only Windows' graphics parts belongs to the card's own driver.
+        if (graphicsCard is { IsNvidia: true })
+        {
+            dumps = dumps.Select(d => d.Suspect is "watchdog.sys" or "dxgkrnl.sys" or "dxgmms2.sys" or "graphics driver" && StopCodes.Find(d.BugCheck)?.Area == Area.Graphics
+                ? d with { Suspect = "nvlddmkm.sys" } : d).ToList();
+        }
         zone ??= TimeZoneInfo.Local;
         var items = new List<CheckItem>();
         var notes = new List<string>();
@@ -147,7 +165,9 @@ public static class CrashDumps
 
     private static string Advice(string suspect) => suspect.ToLowerInvariant() switch
     {
-        "nvlddmkm.sys" or "graphics driver" or "dxgkrnl.sys" or "dxgmms2.sys" or "watchdog.sys" =>
+        "nvlddmkm.sys" =>
+            "The NVIDIA driver: this does not prove the driver is at fault, only that the NVIDIA card stopped responding. Use the GPU tests to tell power, heat, VRAM and driver apart.",
+        "graphics driver" or "dxgkrnl.sys" or "dxgmms2.sys" or "watchdog.sys" =>
             "Clean reinstall of the graphics driver (DDU, then the latest or a known stable version); check GPU temperature, overclocks and power cables.",
         var s when s.StartsWith("amdkm", StringComparison.Ordinal) || s.StartsWith("atikm", StringComparison.Ordinal) =>
             "Clean reinstall of the AMD driver (DDU); check GPU temperature, overclocks and power cables.",

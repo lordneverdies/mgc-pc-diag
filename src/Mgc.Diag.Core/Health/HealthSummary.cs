@@ -85,8 +85,10 @@ public sealed record HealthSummary(
             : worst >= Severity.Warning || r.Tests.Any(t => t.Status == TestStatus.Warning) || outdated == true || graphics7 > 0 || extraWarn ? HealthStatus.Warning
             : HealthStatus.Ok;
 
+        var verdict = r.Extra.FirstOrDefault(c => c.Id == "gpu_verdict" && c.State >= CheckState.Warning);
         var headline = diskFailing ? "Disk health problem: " + r.Extra.First(c => c.Id == "smart").Headline
             : failedTests.Count > 0 ? $"{string.Join(", ", failedTests.Select(t => t.Component))} test failed: {failedTests[0].Summary}"
+            : verdict is not null && (crashes7 > 0 || graphics7 > 0) ? $"{Math.Max(crashes7, graphics7)} graphics problem(s) or crash(es) in the last 7 days. {verdict.Headline}"
             : incidents.Count > 0 && crashes7 > 0 ? $"{crashes7} crash(es) or black screen(s) in the last 7 days. Latest: {incidents[0].Verdict}"
             : graphics7 > 0 ? $"{graphics7} graphics problem(s) in the last 7 days"
             : outdated == true ? $"Graphics driver {nvidia!.FriendlyDriverVersion} is out of date (newest {newest})"

@@ -17,6 +17,7 @@ and report each club PC's health to the Hub. Nothing in mgc-pc-client depends on
 | 3 | Component tests: CPU, RAM, disk, GPU, with temperatures logged | Each runs cleanly on a real PC and saves a result | Built; CI runs them on a virtual machine |
 | 4 | PC hub can check club PCs | The hub shows real results from at least two club PCs | Library side done ([contract](docs/pc-client-integration.md)); mgc-pc-client not changed yet |
 | 5 | Window app, installer, report export | Installs on a clean Windows 11 Pro PC and exports a report | Built; waiting for an install on a real PC |
+| + | GPU under AI load (v0.5): verdict with the failing card and a chance (%) per cause, 10 Hz GPU recorder, AI-style tensor-core stress test, 12V-2x6 connector check, power-limit A/B test, video memory test | The verdict names the RTX 5090 and a likely cause on Emilian's desktop | Built; needs a real NVIDIA PC (CI has no NVIDIA card) |
 | + | Extra checks (v0.4): crash dumps, GPU limits and PCIe link, black box, gaming setup, network, benchmark, stutter check, full disk health, reliability history, full RAM test | Each gives a sensible result on Emilian's laptop | Built; CI runs them on a virtual machine |
 
 ## Run it
@@ -26,7 +27,7 @@ and report each club PC's health to the Hub. Nothing in mgc-pc-client depends on
 - Console version, no install: https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/mgc-diag-win-x64.zip
 
 `MGC PC Diagnostics.exe` is the window app: Overview (health, PC details, problems per day),
-Live sensors (with CSV recording), Crashes and errors, Component tests, More checks, Updates, and
+Live sensors (with CSV recording), Crashes and errors, Component tests, More checks, GPU (AI load), Updates, and
 Save report (HTML or text). `mgc-diag.exe` is the console version (double-click for a menu). From a terminal:
 
 ```
@@ -47,7 +48,17 @@ mgc-diag bench               benchmark, saved and compared with this PC's earlie
 mgc-diag bench --compare DIR     compare the newest benchmark of every PC in a folder (club PCs)
 mgc-diag blackbox            black box: last 10 minutes before a crash (--install starts it with Windows)
 mgc-diag memtest             Windows Memory Diagnostic, full RAM test at restart
+mgc-diag gpu-verdict         which graphics card fails, and a chance (%) for power, heat, VRAM, driver, other
+mgc-diag gpu-stress --minutes 10     AI-style tensor-core stress test with the 10 Hz GPU recorder (NVIDIA)
+mgc-diag connector           12V-2x6 pins (cards that report them) and the PSU 12V under 1 minute of load
+mgc-diag gpu-ab --percent 75 stress at full power, then at 75 % power if it failed; the limit is put back (administrator)
+mgc-diag vram --passes 3     video memory test (NVIDIA)
 ```
+
+The GPU tests save their results in `%LOCALAPPDATA%\MGC PC Diagnostics\gpu-tests.json`; the
+verdict (also first in the full check) combines them with Event Viewer (nvlddmkm errors, Xid codes,
+Display 4101 resets, power cuts). The black box also runs the GPU recorder and saves the last 60
+seconds before each driver reset as `*_gpu-60s.csv`.
 
 The full check also runs the quick extra checks (setup, disk health, dumps, reliability, GPU
 limits, network). The stutter check and the benchmark take longer and run only when asked.
