@@ -2,6 +2,12 @@
 
 The newest version is at the top. Download: [latest installer](https://github.com/lordneverdies/mgc-pc-diag/raw/downloads/MGC-PC-Diagnostics-Setup.exe); older installers are in the `versions` folder of the [downloads branch](https://github.com/lordneverdies/mgc-pc-diag/tree/downloads/versions).
 
+## 0.6.0 (2026-12-15)
+- "In plain words" at the top of Crashes and errors and of every report: is the PC OK, which part fails, how bad it is, the most likely cause and the one thing to do now.
+- Fix tracking: BIOS, graphics driver and power cap changes are noticed by themselves (other fixes with "I did this"); the program then says whether the black screens stopped since, and recommends the next fix if not. "Fixes tried" history in the report.
+- Power cap stays on: the black box (started with Windows as administrator) and the open window set it again after a restart or a driver reset; the GPU tab shows whether the cap is active now.
+- The A/B test runs part A at full power even when a cap is set, and puts the cap back.
+
 ## 0.5.5 (2026-12-15)
 - Black box: an error while recording no longer closes the program (it is saved to crash.log).
 - Live sensors: the columns have their normal widths before you press Start.

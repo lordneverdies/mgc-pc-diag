@@ -108,7 +108,20 @@ public static class Diagnostics
                 }
             }
         }
-        return new FullReport(DateTimeOffset.Now, pc, events, updates, sensors, tests, extras);
+        try
+        {
+            var (plain, history, _) = FixStore.Update(events, extras.FirstOrDefault(x => x.Id == "gpu_verdict"), pc);
+            if (history is not null)
+            {
+                extras.Insert(0, history);
+            }
+            extras.Insert(0, plain);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CrashLog.Write("plain summary", ex);
+        }
+                return new FullReport(DateTimeOffset.Now, pc, events, updates, sensors, tests, extras);
     }
 
     /// <summary>The extra checks a full check runs. The stutter check and the benchmark take longer and run only on request.</summary>

@@ -75,6 +75,9 @@ internal static class SampleData
             new("gpu_connector", now.AddMinutes(-20), connector, connectorHints),
         };
         var verdict = GpuVerdict.Evaluate(GpuEvidence.FromEvents(events, pc), lab, now);
-        return new FullReport(now, pc, scan, updates, sensors, tests, [verdict, stress, connector, setup, gpu, dumps, smart, stutter.Evaluate(TimeSpan.FromSeconds(60))]);
+        var fixes = new FixState([new FixRecord(now.AddHours(-30), "reseat_cable", "Reseat the 12V-2x6 power cable", "marked as done", false),
+            new FixRecord(now.AddHours(-3), "bios", "BIOS update", "BIOS G615LR.311 -> G615LR.312", true)], null);
+        var (plain, history) = PlainSummary.Build(scan, verdict, fixes, now);
+        return new FullReport(now, pc, scan, updates, sensors, tests, [plain, history!, verdict, stress, connector, setup, gpu, dumps, smart, stutter.Evaluate(TimeSpan.FromSeconds(60))]);
     }
 }

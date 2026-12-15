@@ -36,6 +36,9 @@ public sealed record Incident(
 /// <summary>Problems on one day (the PC's local date), to see whether a fix worked.</summary>
 public sealed record DayCount(DateOnly Day, int Graphics, int Crashes, int Other);
 
+/// <summary>When one problem happened: a graphics problem (black screen, GPU hang) or a crash/restart.</summary>
+public sealed record ProblemMark(DateTimeOffset Time, bool Graphics, bool Crash);
+
 /// <summary>The result of one Event Viewer check.</summary>
 public sealed record ScanReport(
     string Computer,
@@ -46,7 +49,8 @@ public sealed record ScanReport(
     IReadOnlyList<Finding> Findings,
     IReadOnlyList<string> Summary,
     IReadOnlyList<DayCount> PerDay,
-    PcInfo? Pc = null)
+    PcInfo? Pc = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<ProblemMark>? Marks = null)
 {
     /// <summary>Worst severity found, or Info when nothing was found.</summary>
     public Severity Worst => Findings.Count == 0 ? Severity.Info : Findings.Max(f => f.Severity);

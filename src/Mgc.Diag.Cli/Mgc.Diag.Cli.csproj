@@ -5,7 +5,7 @@
     <RootNamespace>Mgc.Diag.Cli</RootNamespace>
     <AssemblyName>mgc-diag</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>0.5.5</Version>
+    <Version>0.6.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

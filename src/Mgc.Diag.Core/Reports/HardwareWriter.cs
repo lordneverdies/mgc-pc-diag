@@ -169,6 +169,11 @@ public static class FullText
     public static string Build(Mgc.Diag.Health.FullReport r)
     {
         var sb = new StringBuilder();
+        // Plain words first, for people who are not technical; the details follow.
+        foreach (var c in r.Extra.Where(c => c.Id is "plain" or "fix_history"))
+        {
+            sb.Append(Mgc.Diag.Checks.CheckWriter.ToText(c)).AppendLine();
+        }
         if (r.Events is { } ev)
         {
             sb.Append(ReportWriter.ToText(ev));
@@ -185,7 +190,7 @@ public static class FullText
         {
             sb.AppendLine().Append(HardwareWriter.Updates(u, p));
         }
-        foreach (var c in r.Extra)
+        foreach (var c in r.Extra.Where(c => c.Id is not ("plain" or "fix_history")))
         {
             sb.AppendLine().Append(Mgc.Diag.Checks.CheckWriter.ToText(c));
         }

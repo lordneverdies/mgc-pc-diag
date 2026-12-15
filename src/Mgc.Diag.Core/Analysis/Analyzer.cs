@@ -43,7 +43,9 @@ public sealed class Analyzer
 
         var findings = Findings(matched);
         return new ScanReport(computer, since, until, all.Count, Incidents(all, matched), findings,
-            Summarize(matched, all, pc), PerDay(matched), pc);
+            Summarize(matched, all, pc), PerDay(matched), pc,
+            matched.Where(m => m.Rule.Area == Area.Graphics || m.Rule.IsCrash)
+                .Select(m => new ProblemMark(m.Event.Time, m.Rule.Area == Area.Graphics, m.Rule.IsCrash)).OrderBy(m => m.Time).ToList());
     }
 
     /// <summary>Graphics hangs at or above this many per day mean a recurring fault, not a one-off.</summary>

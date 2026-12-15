@@ -101,10 +101,74 @@ public static class PowerCap
 
     public static bool StartupInstalled() => UserSettings.Load().PowerCapWatts is not null;
 
+    private static string HoldFile => Path.Combine(CrashLog.Folder, "power-test-running");
+
+    /// <summary>While the A/B test changes the limit on purpose, nobody sets the saved cap again (also not the black box).</summary>
+    public static void Suspend(bool on)
+    {
+        try
+        {
+            if (on)
+            {
+                Directory.CreateDirectory(CrashLog.Folder);
+                File.WriteAllText(HoldFile, DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                File.Delete(HoldFile);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static bool Suspended()
+    {
+        try
+        {
+            return File.Exists(HoldFile) && DateTime.Now - File.GetLastWriteTime(HoldFile) < TimeSpan.FromHours(2);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>One line on whether the cap is on now, and what keeps it on.</summary>
+    public static string Status(PowerLimitState? now)
+    {
+        var saved = UserSettings.Load().PowerCapWatts;
+        if (now is null)
+        {
+            return "";
+        }
+        var on = now.Current < now.Default - 1;
+        var text = on
+            ? $"Cap ACTIVE now: {now.Current:0} W ({now.Current / now.Default * 100:0} % of {now.Default:0} W)."
+            : $"No cap now: the card may use its full {now.Default:0} W.";
+        if (saved is { } w)
+        {
+            if (on && Math.Abs(now.Current - w) > 1)
+            {
+                text += $" (Saved cap is {w} W.)";
+            }
+            else if (!on)
+            {
+                text += $" A {w} W cap is saved but not set";
+                text += SmartReader.IsAdmin() ? "; it will be set in a moment." : ": run as administrator.";
+            }
+            text += BlackBox.AutostartElevated()
+                ? " The black box (starts with Windows, as administrator) keeps it on after restarts and driver resets, even with this window closed."
+                : " To keep it on after restarts and driver resets without this window open: run as administrator, then More checks > Black box > tick \"Start with Windows\".";
+        }
+        return text;
+    }
+
     /// <summary>Sets the saved cap again, when there is one and the program has administrator rights.</summary>
     public static string? ApplySaved()
     {
-        if (UserSettings.Load().PowerCapWatts is not { } w || !SmartReader.IsAdmin())
+        if (Suspended() || UserSettings.Load().PowerCapWatts is not { } w || !SmartReader.IsAdmin())
         {
             return null;
         }

@@ -91,6 +91,7 @@ public partial class MainWindow : Window
                     SetExtra(c);
                 }
                 ShowAll(report);
+                await RefreshPlainAsync();
             });
         }
         finally
@@ -113,7 +114,40 @@ public partial class MainWindow : Window
                 return new Analyzer().Analyze(new WindowsEventSource().Read(since).ToList(), since, until, Environment.MachineName, pc);
             });
             ShowAll(Current());
+            await RefreshPlainAsync();
         });
+    }
+
+    // ------------------------------------------------------------------ plain summary and fixes
+
+    private FixStep? _nextFix;
+
+    private async Task RefreshPlainAsync()
+    {
+        var events = _events;
+        var pc = _pc;
+        var verdict = _extras.FirstOrDefault(x => x.Id == "gpu_verdict");
+        var (plain, history, next) = await Task.Run(() => FixStore.Update(events, verdict, pc));
+        SetExtra(plain);
+        if (history is not null)
+        {
+            SetExtra(history);
+        }
+        _nextFix = next;
+        var manual = next is { Detect: "manual" } && events is { Marks.Count: > 0 };
+        DidThisButton.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
+        DidThisButton.Content = manual ? $"I did this: {next!.Title}" : "I did this";
+    }
+
+    private async void OnDidThis(object sender, RoutedEventArgs e)
+    {
+        if (_nextFix is not { } step)
+        {
+            return;
+        }
+        FixStore.MarkDone(step);
+        DidThisText.Text = $"Noted at {DateTime.Now:HH:mm}. From now on the program counts the black screens after it and tells you whether it worked.";
+        await RefreshPlainAsync();
     }
 
     private void ShowAll(FullReport r)
@@ -209,7 +243,8 @@ public partial class MainWindow : Window
         {
             _extras.Add(c);
         }
-        ExtraResults.ItemsSource = _extras.Where(x => !GpuIds.Contains(x.Id)).Select(SectionRow.From).ToList();
+        ExtraResults.ItemsSource = _extras.Where(x => !GpuIds.Contains(x.Id) && x.Id is not ("plain" or "fix_history")).Select(SectionRow.From).ToList();
+        PlainResults.ItemsSource = _extras.Where(x => x.Id is "plain" or "fix_history").OrderBy(x => x.Id == "plain" ? 0 : 1).Select(SectionRow.From).ToList();
         GpuResults.ItemsSource = _extras.Where(x => GpuIds.Contains(x.Id)).OrderBy(x => Array.IndexOf(GpuIds, x.Id)).Select(SectionRow.From).ToList();
         ReportButton.IsEnabled = true;
     }
@@ -280,6 +315,39 @@ public partial class MainWindow : Window
     // ------------------------------------------------------------------ power cap and power supply
 
     private PowerLimitState? _limits;
+    private readonly DispatcherTimer _capTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    private bool _capChecking;
+
+    /// <summary>Every 15 s: sets the saved cap again if a driver reset removed it, and shows whether it is on.</summary>
+    private async Task CapTickAsync()
+    {
+        if (_capChecking)
+        {
+            return;
+        }
+        _capChecking = true;
+        try
+        {
+            var applied = await Task.Run(PowerCap.ApplySaved);
+            var now = await Task.Run(PowerCap.Read);
+            var status = await Task.Run(() => PowerCap.Status(now));
+            _limits = now ?? _limits;
+            CapStatus.Text = status;
+            CapStatus.Foreground = now is { } n && n.Current < n.Default - 1 ? (Brush)FindResource("Ok") : (Brush)FindResource("Warn");
+            if (applied is not null)
+            {
+                CapText.Text = "The cap had been removed (driver reset or restart) and was set again: " + applied;
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("power cap check", ex);
+        }
+        finally
+        {
+            _capChecking = false;
+        }
+    }
 
     private async Task LoadPowerAsync()
     {
@@ -294,6 +362,12 @@ public partial class MainWindow : Window
             }
             _limits = await Task.Run(PowerCap.Read);
             CapStartup.IsChecked = await Task.Run(PowerCap.StartupInstalled);
+            if (_limits is not null)
+            {
+                _capTimer.Tick += async (_, _) => await CapTickAsync();
+                _capTimer.Start();
+                await CapTickAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -341,20 +415,20 @@ public partial class MainWindow : Window
         }
         _limits = await Task.Run(PowerCap.Read);
         ShowLimits();
-        CapText.Text = message + (ok && CapStartup.IsChecked != true ? " It lasts until the next restart." : "");
+        CapText.Text = message + (ok && CapStartup.IsChecked != true ? " It lasts until the next restart or driver reset; tick \"Keep after restart\" to keep it." : "");
+        await CapTickAsync();
     }
 
     private async void OnCapRestore(object sender, RoutedEventArgs e)
     {
         var (_, message) = await Task.Run(PowerCap.Restore);
-        if (CapStartup.IsChecked == true)
-        {
-            await Task.Run(PowerCap.RemoveStartup);
-            CapStartup.IsChecked = false;
-        }
+        // Forget the saved cap too, or it would be set again in a few seconds.
+        await Task.Run(PowerCap.RemoveStartup);
+        CapStartup.IsChecked = false;
         _limits = await Task.Run(PowerCap.Read);
         ShowLimits();
         CapText.Text = message;
+        await CapTickAsync();
     }
 
     private async void OnCapStartup(object sender, RoutedEventArgs e)
@@ -367,6 +441,7 @@ public partial class MainWindow : Window
         {
             CapStartup.IsChecked = !on;
         }
+        await CapTickAsync();
     }
 
     private void OnPsuSave(object sender, RoutedEventArgs e)
@@ -751,6 +826,7 @@ public partial class MainWindow : Window
     {
         _testCancel?.Cancel();
         _gpuCancel?.Cancel();
+        _capTimer.Stop();
         _blackBoxCancel?.Cancel();
         StopSensors();
         _sensors?.Dispose();

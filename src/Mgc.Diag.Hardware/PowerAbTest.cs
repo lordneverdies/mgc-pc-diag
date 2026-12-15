@@ -33,6 +33,26 @@ public static class PowerAbTest
         var hints = new List<CauseHint>();
         var notes = new List<string>();
 
+        PowerCap.Suspend(true);
+        try
+        {
+            return await RunAb(nvml, percent, each, progress, cancel, original, deflt, min, items, hints, notes).ConfigureAwait(false);
+        }
+        finally
+        {
+            nvml.SetPowerLimit(original);
+            PowerCap.Suspend(false);
+        }
+    }
+
+    private static async Task<(CheckSection, List<CauseHint>)> RunAb(Nvml nvml, int percent, TimeSpan each, IProgress<string>? progress, CancellationToken cancel,
+        float original, float deflt, float min, List<CheckItem> items, List<CauseHint> hints, List<string> notes)
+    {
+        const string title = "Power-limit A/B test";
+        if (original < deflt - 1 && nvml.SetPowerLimit(deflt) == 0)
+        {
+            notes.Add($"Your {original:0} W cap was lifted to the default {deflt:0} W for part A, and put back afterwards.");
+        }
         var full = await GpuStress.RunAsync(each, progress, cancel, "A: full power").ConfigureAwait(false);
         items.Add(new CheckItem("A: full power", full.Section.Items.FirstOrDefault(i => i.Name == "Result")?.Value ?? "?", full.Failed || full.WrongResults ? CheckState.Problem : CheckState.Ok));
         if (full.AtFailure is not null)

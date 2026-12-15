@@ -84,6 +84,11 @@ public sealed class BlackBox : IDisposable
                     var s = NvidiaSmiReader.Sample();
                     limits = s is null ? null : string.Join("+", NvidiaSmi.ReasonNames(s.Reasons).Where(r => r != "Idle"));
                 }
+                // Keep the saved power cap on: a restart or a driver reset puts the default back.
+                if (tick % 15 == 7 && PowerCap.ApplySaved() is { } capMessage)
+                {
+                    say?.Invoke("Power cap set again: " + capMessage);
+                }
                 var readings = _sensors.Read();
                 _gpu?.UpdateSlow(readings);
                 _log.Add(Sample(readings, limits));
@@ -309,6 +314,13 @@ public sealed class BlackBox : IDisposable
     }
 
     public static bool AutostartInstalled() => Schtasks($"/Query /TN \"{TaskName}\"").Ok;
+
+    /// <summary>True when the start-up task runs with administrator rights (needed to set the power cap).</summary>
+    public static bool AutostartElevated()
+    {
+        var (ok, xml) = Schtasks($"/Query /TN \"{TaskName}\" /XML");
+        return ok && xml.Contains("HighestAvailable", StringComparison.Ordinal);
+    }
 
     internal static (bool Ok, string Output) Schtasks(string args)
     {
