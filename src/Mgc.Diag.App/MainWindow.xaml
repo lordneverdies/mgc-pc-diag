@@ -271,6 +271,29 @@
                             </DockPanel>
                         </StackPanel>
                     </Border>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock Text="Power cap:" FontWeight="SemiBold" VerticalAlignment="Center" Width="110"/>
+                                <Slider x:Name="CapSlider" Width="220" Minimum="50" Maximum="100" Value="80" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center" Margin="0,0,8,0" ValueChanged="OnCapSlider"/>
+                                <TextBlock x:Name="CapValue" Width="120" VerticalAlignment="Center" Text="80 %"/>
+                                <Button Content="Apply" Click="OnCapApply" ToolTip="Sets the graphics card's power limit (needs administrator)"/>
+                                <Button Content="Restore default" Click="OnCapRestore"/>
+                                <CheckBox x:Name="CapStartup" Content="Set again at Windows start" VerticalAlignment="Center" Click="OnCapStartup"
+                                          ToolTip="The NVIDIA driver forgets the cap at every restart; this sets it again when you sign in"/>
+                            </DockPanel>
+                            <TextBlock x:Name="CapText" Margin="110,4,0,0" Foreground="#5D6473" TextWrapping="Wrap"
+                                       Text="Less power means fewer sudden power spikes and less heat. If the black screens stop with a cap, the cause is power."/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <TextBlock Text="Power supply:" FontWeight="SemiBold" VerticalAlignment="Center" Width="110"/>
+                                <TextBox x:Name="PsuName" Width="220" Margin="0,0,8,0" VerticalContentAlignment="Center" ToolTip="Make and model, for example Lian Li EDGE 1200 Platinum"/>
+                                <TextBox x:Name="PsuWatts" Width="60" Margin="0,0,4,0" VerticalContentAlignment="Center"/>
+                                <TextBlock Text="W" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <Button Content="Save" Click="OnPsuSave" ToolTip="Windows cannot read the power supply, so the verdict uses what you enter here"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="GpuResults" ItemTemplate="{StaticResource SectionTemplate}"/>
                     </ScrollViewer>

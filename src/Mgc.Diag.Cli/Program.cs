@@ -62,6 +62,8 @@ try
         "blackbox" => await BlackBoxCommand(opt),
         "memtest" => MemTest(),
         "gpu-verdict" or "gpu-stress" or "vram" or "gpu-ab" or "connector" => await GpuCommand(opt),
+        "powercap" => PowerCapCommand(opt),
+        "psu" => PsuCommand(opt),
         _ => await Run(opt, sensors: true, online: !opt.Offline, events: true),
     };
 }
@@ -270,6 +272,65 @@ async Task<int> GpuCommand(Options o)
         File.WriteAllText(o.JsonPath, System.Text.Json.JsonSerializer.Serialize(section, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     }
     return SectionCode(section);
+}
+
+static int PowerCapCommand(Options o)
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Works only on Windows.");
+        return 2;
+    }
+    var state = PowerCap.Read();
+    if (state is null)
+    {
+        Console.WriteLine("No NVIDIA graphics card with an adjustable power limit was found.");
+        return 1;
+    }
+    (bool Ok, string Message) result = (true, "");
+    if (o.Action == "restore")
+    {
+        result = PowerCap.Restore();
+        if (PowerCap.StartupInstalled())
+        {
+            PowerCap.RemoveStartup();
+        }
+    }
+    else if (o.CapWatts is { } w || o.CapPercent is not null)
+    {
+        var watts = o.CapWatts ?? state.Default * o.CapPercent!.Value / 100f;
+        result = PowerCap.Set(watts);
+        if (result.Ok && o.Startup)
+        {
+            result.Message += " " + PowerCap.InstallStartup((int)Math.Round(watts)).Message;
+        }
+    }
+    if (result.Message.Length > 0)
+    {
+        Console.WriteLine(result.Message);
+    }
+    var now = PowerCap.Read() ?? state;
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+        $"{now.Card}: power limit {now.Current:0} W ({now.Current / now.Default * 100:0} %), default {now.Default:0} W, allowed {now.Min:0}-{now.Max:0} W."));
+    Console.WriteLine(PowerCap.StartupInstalled() ? "It is set again at every Windows sign-in." : "It returns to the default at the next restart.");
+    return result.Ok ? 0 : 1;
+}
+
+static int PsuCommand(Options o)
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("Works only on Windows.");
+        return 2;
+    }
+    var settings = UserSettings.Load();
+    if (o.CapWatts is { } w)
+    {
+        settings = settings with { PsuWatts = (int)w, PsuName = o.Name ?? settings.PsuName };
+        settings.Save();
+    }
+    Console.WriteLine(settings.PsuWatts is null ? "Power supply: not entered (mgc-diag psu --watts 1200 --name \"Lian Li EDGE 1200\")." : $"Power supply: {settings.PsuName} {settings.PsuWatts} W");
+    return 0;
 }
 
 static int SectionCode(CheckSection s) => s.State switch { CheckState.Problem => 3, CheckState.Warning => 1, _ => 0 };
@@ -525,6 +586,10 @@ static void PrintHelp() => Console.WriteLine("""
       mgc-diag vram [--passes N]   video memory test (NVIDIA)
       mgc-diag gpu-ab [--percent 75] [--minutes N]   stress at full power, then at a lower power
                                    limit if it failed; the limit is put back (administrator)
+      mgc-diag powercap            show the NVIDIA power limit; --percent 80 or --watts 450 caps it,
+                                   --restore puts the default back, --startup sets it again at every
+                                   sign-in (administrator)
+      mgc-diag psu --watts 1200 [--name "..."]   tell the GPU verdict your power supply size
       mgc-diag connector [--idle]  12V-2x6 pins and the power supply's 12V under one minute of load
 
     Options:
@@ -560,9 +625,13 @@ internal sealed record Options(string Command)
     public int Percent { get; init; } = 75;
     public int Passes { get; init; } = 3;
     public bool Idle { get; init; }
+    public float? CapWatts { get; init; }
+    public int? CapPercent { get; init; }
+    public bool Startup { get; init; }
+    public string? Name { get; init; }
 
     private static readonly string[] Commands =
-        ["check", "events", "hw", "updates", "test", "health", "setup", "network", "smart", "dumps", "reliability", "gpulimits", "stutter", "bench", "blackbox", "memtest", "gpu-verdict", "gpu-stress", "vram", "gpu-ab", "connector"];
+        ["check", "events", "hw", "updates", "test", "health", "setup", "network", "smart", "dumps", "reliability", "gpulimits", "stutter", "bench", "blackbox", "memtest", "gpu-verdict", "gpu-stress", "vram", "gpu-ab", "connector", "powercap", "psu"];
 
     public static Options? Parse(string[] args)
     {
@@ -610,6 +679,24 @@ internal sealed record Options(string Command)
                     break;
                 case "--install" or "--uninstall" or "--list" or "--run" when o.Command == "blackbox":
                     o = o with { Action = args[i][2..] };
+                    break;
+                case "--percent" when o.Command == "powercap" && i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var cp) && cp is >= 30 and <= 133:
+                    o = o with { CapPercent = cp };
+                    i++;
+                    break;
+                case "--watts" when o.Command is "powercap" or "psu" && i + 1 < args.Length && float.TryParse(args[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var cw) && cw > 0:
+                    o = o with { CapWatts = cw };
+                    i++;
+                    break;
+                case "--name" when o.Command == "psu" && i + 1 < args.Length:
+                    o = o with { Name = args[i + 1] };
+                    i++;
+                    break;
+                case "--restore" when o.Command == "powercap":
+                    o = o with { Action = "restore" };
+                    break;
+                case "--startup" when o.Command == "powercap":
+                    o = o with { Startup = true };
                     break;
                 case "--percent" when i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pc) && pc is >= 50 and <= 95:
                     o = o with { Percent = pc };

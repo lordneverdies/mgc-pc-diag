@@ -35,6 +35,16 @@ public partial class App : Application
             return;
         }
 
+        // --powercap W: set the graphics card power limit and exit (started at sign-in by the power cap task).
+        var cap = Array.IndexOf(e.Args, "--powercap");
+        if (cap >= 0 && cap + 1 < e.Args.Length && float.TryParse(e.Args[cap + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var watts))
+        {
+            var (ok, message) = PowerCap.Set(watts);
+            CrashLog.Step("start-up power cap: " + message);
+            Shutdown(ok ? 0 : 1);
+            return;
+        }
+
         var window = new MainWindow();
         // --screenshot file.png: draw the window with sample data to a picture and exit (used by CI to check the layout).
         var i = Array.IndexOf(e.Args, "--screenshot");

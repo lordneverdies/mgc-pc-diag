@@ -93,7 +93,8 @@ public static class Diagnostics
         if (options.Extras)
         {
             // The GPU verdict goes first: it names the failing card and the likely cause.
-            extras.Add(GpuVerdict.Evaluate(evidence, GpuLab.Load(), DateTimeOffset.Now));
+            var settings = UserSettings.Load();
+            extras.Add(GpuVerdict.Evaluate(evidence, GpuLab.Load(), DateTimeOffset.Now, settings.PsuWatts, settings.PsuName));
             foreach (var id in QuickChecks)
             {
                 if (id == "network" && !options.Online)
@@ -139,7 +140,8 @@ public static class Diagnostics
     {
         pc ??= PcInfoReader.Read();
         var list = new WindowsEventSource().Read(DateTimeOffset.UtcNow.AddDays(-days), cancel).ToList();
-        return GpuVerdict.Evaluate(GpuEvidence.FromEvents(list, pc), GpuLab.Load(), DateTimeOffset.Now);
+        var settings = UserSettings.Load();
+        return GpuVerdict.Evaluate(GpuEvidence.FromEvents(list, pc), GpuLab.Load(), DateTimeOffset.Now, settings.PsuWatts, settings.PsuName);
     }, cancel);
 
     /// <summary>

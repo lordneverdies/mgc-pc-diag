@@ -267,7 +267,9 @@ public static class GpuVerdict
         return floor.OrderByDescending(f => f.Percent).ThenBy(f => f.Cause).Select(f => (f.Cause, f.Percent)).ToList();
     }
 
-    private static string Next(GpuCause c) => c switch
+    private static string Next(GpuCause c, bool psuBigEnough = false) => c == GpuCause.Power && psuBigEnough
+        ? "Your power supply is big enough for this card, so look at the path from it to the card: push the 12V-2x6 plug in fully at both ends (the latch must click, no gap), use the other 12V-2x6 socket on the power supply if it has two, and do not bend the cable within 3-4 cm of the plug. Cap the card's power (GPU tab, for example 80 %): if the black screens stop, it is confirmed. If they keep coming with a good cable, the power supply or the card's own power stage may be faulty (warranty)."
+        : c switch
     {
         GpuCause.Power =>
             "Check that the 12V-2x6 plug is pushed in fully at both ends (no gap, the latch clicked), that the cable is not bent sharply within 3-4 cm of the plug, and that it comes straight from the power supply. " +
@@ -283,7 +285,17 @@ public static class GpuVerdict
             "Clean reinstall of the driver with DDU in Safe Mode, then try the previous stable driver (and the NVIDIA Studio driver for AI work). Turn off GPU overclocking tools. If it stays the same on two drivers and the tests pass, the program you use may be the trigger.",
     };
 
-    public static CheckSection Evaluate(GpuEvidence events, IReadOnlyList<GpuLabResult> lab, DateTimeOffset now)
+    /// <summary>The power supply size the card maker asks for (whole-PC watts).</summary>
+    public static int RecommendedPsuWatts(string? card) => card switch
+    {
+        null => 850,
+        _ when card.Contains("5090", StringComparison.Ordinal) => 1000,
+        _ when card.Contains("4090", StringComparison.Ordinal) || card.Contains("5080", StringComparison.Ordinal) || card.Contains("3090", StringComparison.Ordinal) => 850,
+        _ when card.Contains("4080", StringComparison.Ordinal) || card.Contains("5070 Ti", StringComparison.Ordinal) => 750,
+        _ => 650,
+    };
+
+    public static CheckSection Evaluate(GpuEvidence events, IReadOnlyList<GpuLabResult> lab, DateTimeOffset now, int? psuWatts = null, string? psuName = null)
     {
         var items = new List<CheckItem>();
         var notes = new List<string>();
@@ -295,6 +307,23 @@ public static class GpuVerdict
             events.Card is null ? null : "Because " + events.Why + "."));
 
         var hints = events.Hints.ToList();
+        var psuBigEnough = false;
+        if (psuWatts is > 0 && events.Card is not null)
+        {
+            var need = RecommendedPsuWatts(events.Card.Name);
+            var label = string.IsNullOrWhiteSpace(psuName) ? $"{psuWatts} W" : $"{psuName} ({psuWatts} W)";
+            psuBigEnough = psuWatts >= need;
+            if (psuBigEnough)
+            {
+                hints.Add(new CauseHint(GpuCause.Power, -2, $"The power supply is {label}, more than the {need} W asked for this card, so its size is not the problem; a power fault would be the cable, the plug or a faulty unit."));
+            }
+            else
+            {
+                hints.Add(new CauseHint(GpuCause.Power, 3, $"The power supply is {label}, less than the {need} W asked for this card."));
+            }
+            items.Add(new CheckItem("Power supply (you entered)", label + (psuBigEnough ? $": big enough (needs {need} W)" : $": smaller than the {need} W this card needs"),
+                psuBigEnough ? CheckState.Ok : CheckState.Warning));
+        }
         var recent = lab.Where(l => now - l.Time < TimeSpan.FromDays(30)).GroupBy(l => l.Test).Select(g => g.MaxBy(l => l.Time)!).ToList();
         foreach (var l in recent)
         {
@@ -315,10 +344,10 @@ public static class GpuVerdict
         }
         else
         {
-            items.Add(new CheckItem("Most likely cause", Name(top.Key) + (sure ? "" : " (likely, not certain)"), CheckState.Problem, Next(top.Key)));
+            items.Add(new CheckItem("Most likely cause", Name(top.Key) + (sure ? "" : " (likely, not certain)"), CheckState.Problem, Next(top.Key, psuBigEnough)));
             if (second.Value > 0)
             {
-                items.Add(new CheckItem("Second possibility", Name(second.Key), CheckState.Warning, Next(second.Key)));
+                items.Add(new CheckItem("Second possibility", Name(second.Key), CheckState.Warning, Next(second.Key, psuBigEnough)));
             }
         }
         if (events.Card is not null || recent.Count > 0)

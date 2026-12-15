@@ -55,6 +55,7 @@ public partial class MainWindow : Window
             {
                 BlackBoxAuto.IsChecked = await Task.Run(BlackBox.AutostartInstalled);
                 await LoadPcAsync();
+                await LoadPowerAsync();
             }
         };
     }
@@ -264,6 +265,101 @@ public partial class MainWindow : Window
     }
 
     private void OnGpuStop(object sender, RoutedEventArgs e) => _gpuCancel?.Cancel();
+
+    // ------------------------------------------------------------------ power cap and power supply
+
+    private PowerLimitState? _limits;
+
+    private async Task LoadPowerAsync()
+    {
+        var settings = UserSettings.Load();
+        PsuName.Text = settings.PsuName ?? "";
+        PsuWatts.Text = settings.PsuWatts?.ToString(CultureInfo.InvariantCulture) ?? "";
+        try
+        {
+            _limits = await Task.Run(PowerCap.Read);
+            CapStartup.IsChecked = await Task.Run(PowerCap.StartupInstalled);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("read power limit", ex);
+            _limits = null;
+        }
+        ShowLimits();
+    }
+
+    private void ShowLimits()
+    {
+        if (_limits is not { } l || l.Default <= 0)
+        {
+            CapText.Text = "No NVIDIA graphics card with an adjustable power limit was found.";
+            CapSlider.IsEnabled = false;
+            return;
+        }
+        CapSlider.IsEnabled = true;
+        CapSlider.Minimum = Math.Max(30, Math.Ceiling(l.Min / l.Default * 20) * 5);
+        CapSlider.Maximum = Math.Floor(l.Max / l.Default * 20) * 5;
+        CapSlider.Value = Math.Clamp(Math.Round(l.Current / l.Default * 20) * 5, CapSlider.Minimum, CapSlider.Maximum);
+        CapText.Text = string.Create(CultureInfo.InvariantCulture,
+            $"{l.Card}: now {l.Current:0} W ({l.Current / l.Default * 100:0} %), default {l.Default:0} W, allowed {l.Min:0}-{l.Max:0} W.") +
+            (IsAdmin() ? "" : " Changing it needs \"Restart as administrator\".");
+        OnCapSlider(this, new RoutedPropertyChangedEventArgs<double>(0, CapSlider.Value));
+    }
+
+    private float CapWatts() => _limits is { } l ? (float)(l.Default * CapSlider.Value / 100) : 0;
+
+    private void OnCapSlider(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (CapValue is not null)
+        {
+            CapValue.Text = _limits is null ? $"{CapSlider.Value:0} %" : string.Create(CultureInfo.InvariantCulture, $"{CapSlider.Value:0} % = {CapWatts():0} W");
+        }
+    }
+
+    private async void OnCapApply(object sender, RoutedEventArgs e)
+    {
+        var watts = CapWatts();
+        var (ok, message) = await Task.Run(() => PowerCap.Set(watts));
+        if (ok && CapStartup.IsChecked == true)
+        {
+            message += " " + (await Task.Run(() => PowerCap.InstallStartup((int)Math.Round(watts)))).Message;
+        }
+        _limits = await Task.Run(PowerCap.Read);
+        ShowLimits();
+        CapText.Text = message + (ok && CapStartup.IsChecked != true ? " It lasts until the next restart." : "");
+    }
+
+    private async void OnCapRestore(object sender, RoutedEventArgs e)
+    {
+        var (_, message) = await Task.Run(PowerCap.Restore);
+        if (CapStartup.IsChecked == true)
+        {
+            await Task.Run(PowerCap.RemoveStartup);
+            CapStartup.IsChecked = false;
+        }
+        _limits = await Task.Run(PowerCap.Read);
+        ShowLimits();
+        CapText.Text = message;
+    }
+
+    private async void OnCapStartup(object sender, RoutedEventArgs e)
+    {
+        var on = CapStartup.IsChecked == true;
+        var watts = (int)Math.Round(CapWatts());
+        var (ok, message) = await Task.Run(() => on ? PowerCap.InstallStartup(watts) : PowerCap.RemoveStartup());
+        CapText.Text = message;
+        if (!ok)
+        {
+            CapStartup.IsChecked = !on;
+        }
+    }
+
+    private void OnPsuSave(object sender, RoutedEventArgs e)
+    {
+        int? watts = int.TryParse(PsuWatts.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) && w is >= 200 and <= 3000 ? w : null;
+        (UserSettings.Load() with { PsuWatts = watts, PsuName = string.IsNullOrWhiteSpace(PsuName.Text) ? null : PsuName.Text.Trim() }).Save();
+        GpuText.Text = watts is null ? "Saved without watts (enter a number like 1200)." : "Saved. Click \"Update verdict\" to use it.";
+    }
 
     private async void OnExtra(object sender, RoutedEventArgs e)
     {

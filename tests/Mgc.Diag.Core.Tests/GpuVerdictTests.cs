@@ -202,3 +202,31 @@ public class GpuChanceTests
         Assert.True(power.First(c => c.Cause == GpuCause.Heat).Percent < power.First(c => c.Cause == GpuCause.Driver).Percent);
     }
 }
+
+public class GpuPsuTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+
+    private static GpuEvidence Evidence() => new(new Mgc.Diag.Pc.GpuInfo("NVIDIA GeForce RTX 5090", "", null, null), "errors", 5, 0, 0, 10, 0,
+        new Dictionary<int, int>(), [new CauseHint(GpuCause.Power, 4, "power brake")]);
+
+    [Fact]
+    public void A_big_enough_psu_lowers_the_power_chance_and_says_so()
+    {
+        var without = GpuVerdict.Evaluate(Evidence(), [], Now);
+        var with = GpuVerdict.Evaluate(Evidence(), [], Now, 1200, "Lian Li EDGE 1200 Platinum");
+        static int Power(CheckSection s) => int.Parse(s.Items.First(i => i.Name.StartsWith("Chance: Power", StringComparison.Ordinal)).Value.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(Power(with) < Power(without));
+        var psu = Assert.Single(with.Items, i => i.Name == "Power supply (you entered)");
+        Assert.Equal(CheckState.Ok, psu.State);
+        Assert.Contains("needs 1000 W", psu.Value);
+    }
+
+    [Fact]
+    public void A_small_psu_raises_the_power_chance()
+    {
+        var small = GpuVerdict.Evaluate(Evidence(), [], Now, 850);
+        Assert.Contains(small.Items, i => i.Name == "Power supply (you entered)" && i.State == CheckState.Warning);
+        Assert.Equal(1000, GpuVerdict.RecommendedPsuWatts("NVIDIA GeForce RTX 5090"));
+    }
+}

@@ -245,12 +245,12 @@ public sealed class BlackBox : IDisposable
     // ---- Start with Windows ----
 
     /// <summary>The program the logon task runs: the window app (no window) if it is installed next to us, else the console app.</summary>
-    private static (string Exe, string Args) Launcher()
+    internal static (string Exe, string Args) Launcher(string appArgs = "--blackbox", string consoleArgs = "blackbox --run")
     {
         var self = Environment.ProcessPath ?? "";
         var dir = Path.GetDirectoryName(self) ?? "";
         var app = Path.Combine(dir, "MGC PC Diagnostics.exe");
-        return File.Exists(app) ? (app, "--blackbox") : (self, "blackbox --run");
+        return File.Exists(app) ? (app, appArgs) : (self, consoleArgs);
     }
 
     public static (bool Ok, string Message) InstallAutostart()
@@ -272,7 +272,7 @@ public sealed class BlackBox : IDisposable
 
     public static bool AutostartInstalled() => Schtasks($"/Query /TN \"{TaskName}\"").Ok;
 
-    private static (bool Ok, string Output) Schtasks(string args)
+    internal static (bool Ok, string Output) Schtasks(string args)
     {
         try
         {

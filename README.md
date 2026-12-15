@@ -53,6 +53,8 @@ mgc-diag gpu-stress --minutes 10     AI-style tensor-core stress test with the 1
 mgc-diag connector           12V-2x6 pins (cards that report them) and the PSU 12V under 1 minute of load
 mgc-diag gpu-ab --percent 75 stress at full power, then at 75 % power if it failed; the limit is put back (administrator)
 mgc-diag vram --passes 3     video memory test (NVIDIA)
+mgc-diag powercap --percent 80 [--startup]   cap the NVIDIA power limit (--restore for the default; administrator)
+mgc-diag psu --watts 1200    tell the GPU verdict the power supply size (Windows cannot read it)
 ```
 
 The GPU tests save their results in `%LOCALAPPDATA%\MGC PC Diagnostics\gpu-tests.json`; the
